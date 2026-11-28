@@ -173,8 +173,8 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
       title: language === 'bn' ? 'মজার ম্যাথ প্লেগ্রাউন্ড' : 'Smart Math Playground',
       desc:
         language === 'bn'
-          ? 'দাঁড়িপাল্লা, পিজ্জা, লেজার, সংখ্যারেখা, প্রতিসাম্য আয়না, টাকা ক্যাশিয়ার, 3D ঘনকসহ ১৫টি মজার অ্যাক্টিভিটি'
-          : '15 interactive labs: balance, pizza, laser, number line, symmetry, Taka cashier, 3D cubes & more',
+          ? 'দাঁড়িপাল্লা, ভগ্নাংশ, দশমিক, অনুপাত, জ্যামিতি, টাকা, সময়, থার্মোমিটার ও ম্যাজিক স্কয়ারসহ ৩০টি মজার অ্যাক্টিভিটি'
+          : '30 interactive labs: fractions, decimals, ratios, geometry, Taka cashier, thermometer, magic squares & more',
       icon: Wand2,
       accent: 'text-pink-600 dark:text-pink-400',
       iconBg: 'bg-pink-500/15 border-pink-400/40',

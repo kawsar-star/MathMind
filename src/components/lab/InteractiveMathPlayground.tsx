@@ -5,23 +5,38 @@ import {
   Banknote,
   BarChart3,
   Box,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Compass,
   Cpu,
   Disc,
+  Droplets,
+  Filter,
   Flame,
+  FlaskConical,
   FlipHorizontal2,
   Footprints,
+  Gauge,
+  GitBranch,
   Grid3X3,
+  Hash,
+  Hexagon,
+  Landmark,
   Layers,
+  LayoutGrid,
   MapPin,
+  Orbit,
   PieChart,
   RefreshCw,
   Scale,
   Shapes,
   Sparkles,
+  Table2,
+  Tag,
   Target,
+  Thermometer,
+  Triangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { toBnNum } from '../../i18n/translations';
@@ -43,6 +58,27 @@ import {
   SpinnerProbabilityActivity,
   SymmetryMirrorActivity,
 } from './PlaygroundMoreModules';
+import {
+  CalendarDaysActivity,
+  DecimalHundredGridActivity,
+  DivisibilitySorterActivity,
+  FactorPrimeLabActivity,
+  MultiplicationArrayActivity,
+  RatioPotionActivity,
+  RomanNumeralActivity,
+  VennDiagramActivity,
+} from './PlaygroundPackA';
+import {
+  LiquidCapacityActivity,
+  MagicSquareActivity,
+  PercentageDiscountActivity,
+  PolygonAnglesActivity,
+  SpeedDistanceTrackActivity,
+  ThermometerLabActivity,
+  TriangleClassifierActivity,
+} from './PlaygroundPackB';
+
+type PlaygroundCategory = 'all' | 'numbers' | 'geometry' | 'measurement' | 'logic';
 
 type PlaygroundActivity =
   | 'balance'
@@ -59,7 +95,22 @@ type PlaygroundActivity =
   | 'money'
   | 'bargraph'
   | 'pattern'
-  | 'volume';
+  | 'volume'
+  | 'array'
+  | 'factors'
+  | 'decimals'
+  | 'ratio'
+  | 'roman'
+  | 'divisibility'
+  | 'venn'
+  | 'calendar'
+  | 'thermometer'
+  | 'capacity'
+  | 'triangle'
+  | 'polygon'
+  | 'speed'
+  | 'discount'
+  | 'magicsquare';
 
 interface BalanceChallenge {
   id: string;
@@ -371,6 +422,7 @@ export const InteractiveMathPlayground: React.FC = () => {
   const gradeLevel = parseGradeLevel(studentProfile?.grade);
 
   const [activity, setActivity] = useState<PlaygroundActivity>('balance');
+  const [category, setCategory] = useState<PlaygroundCategory>('all');
   const [sessionStars, setSessionStars] = useState(0);
   const [comboStreak, setComboStreak] = useState(0);
 
@@ -637,120 +689,51 @@ export const InteractiveMathPlayground: React.FC = () => {
     setMachineSolvedId(null);
   };
 
-  // Activity Selector Tabs
+  // Activity Selector Tabs (30 Interactive Labs)
   const tabs: {
     id: PlaygroundActivity;
+    category: Exclude<PlaygroundCategory, 'all'>;
     labelEn: string;
     labelBn: string;
     icon: React.ComponentType<{ className?: string }>;
     accentCls: string;
   }[] = [
-    {
-      id: 'balance',
-      labelEn: 'Balance Scale',
-      labelBn: 'দাঁড়িপাল্লা সমতা',
-      icon: Scale,
-      accentCls: 'from-sky-500 to-cyan-500',
-    },
-    {
-      id: 'pizza',
-      labelEn: 'Fraction Pizza',
-      labelBn: 'ভগ্নাংশ পিজ্জা',
-      icon: PieChart,
-      accentCls: 'from-amber-500 to-orange-500',
-    },
-    {
-      id: 'laser',
-      labelEn: 'Angle Laser',
-      labelBn: 'কৌণিক লেজার',
-      icon: Compass,
-      accentCls: 'from-violet-500 to-fuchsia-500',
-    },
-    {
-      id: 'machine',
-      labelEn: 'Function Machine',
-      labelBn: 'ফাংশন মেশিন',
-      icon: Cpu,
-      accentCls: 'from-emerald-500 to-teal-500',
-    },
-    {
-      id: 'tiles',
-      labelEn: 'Area & Perimeter',
-      labelBn: 'ক্ষেত্রফল গ্রিড',
-      icon: Grid3X3,
-      accentCls: 'from-teal-500 to-cyan-500',
-    },
-    {
-      id: 'placevalue',
-      labelEn: 'Place Value Blocks',
-      labelBn: 'স্থানীয় মান ব্লক',
-      icon: Layers,
-      accentCls: 'from-lime-500 to-emerald-500',
-    },
-    {
-      id: 'clock',
-      labelEn: 'Clock & Time',
-      labelBn: 'ঘড়ি ও সময়',
-      icon: Clock,
-      accentCls: 'from-indigo-500 to-blue-500',
-    },
-    {
-      id: 'coords',
-      labelEn: 'Coordinate Hunt',
-      labelBn: 'স্থানাঙ্ক রত্ন',
-      icon: MapPin,
-      accentCls: 'from-rose-500 to-pink-500',
-    },
-    {
-      id: 'numberline',
-      labelEn: 'Number Line Hop',
-      labelBn: 'সংখ্যারেখা লাফ',
-      icon: Footprints,
-      accentCls: 'from-emerald-500 to-green-500',
-    },
-    {
-      id: 'symmetry',
-      labelEn: 'Symmetry Mirror',
-      labelBn: 'প্রতিসাম্য আয়না',
-      icon: FlipHorizontal2,
-      accentCls: 'from-fuchsia-500 to-purple-500',
-    },
-    {
-      id: 'probability',
-      labelEn: 'Spinner Lab',
-      labelBn: 'সম্ভাব্যতা চাকা',
-      icon: Disc,
-      accentCls: 'from-amber-500 to-yellow-500',
-    },
-    {
-      id: 'money',
-      labelEn: 'Taka Cashier',
-      labelBn: 'টাকা ক্যাশিয়ার',
-      icon: Banknote,
-      accentCls: 'from-green-500 to-emerald-600',
-    },
-    {
-      id: 'bargraph',
-      labelEn: 'Bar Chart Lab',
-      labelBn: 'স্তম্ভচিত্র গ্রাফ',
-      icon: BarChart3,
-      accentCls: 'from-orange-500 to-red-500',
-    },
-    {
-      id: 'pattern',
-      labelEn: 'Pattern Detective',
-      labelBn: 'প্যাটার্ন ধাঁধা',
-      icon: Shapes,
-      accentCls: 'from-cyan-500 to-sky-500',
-    },
-    {
-      id: 'volume',
-      labelEn: '3D Cube Volume',
-      labelBn: 'ঘনক আয়তন (3D)',
-      icon: Box,
-      accentCls: 'from-blue-500 to-indigo-600',
-    },
+    { id: 'balance', category: 'numbers', labelEn: 'Balance Scale', labelBn: 'দাঁড়িপাল্লা সমতা', icon: Scale, accentCls: 'from-sky-500 to-cyan-500' },
+    { id: 'pizza', category: 'numbers', labelEn: 'Fraction Pizza', labelBn: 'ভগ্নাংশ পিজ্জা', icon: PieChart, accentCls: 'from-amber-500 to-orange-500' },
+    { id: 'laser', category: 'geometry', labelEn: 'Angle Laser', labelBn: 'কৌণিক লেজার', icon: Compass, accentCls: 'from-violet-500 to-fuchsia-500' },
+    { id: 'machine', category: 'logic', labelEn: 'Function Machine', labelBn: 'ফাংশন মেশিন', icon: Cpu, accentCls: 'from-emerald-500 to-teal-500' },
+    { id: 'tiles', category: 'geometry', labelEn: 'Area & Perimeter', labelBn: 'ক্ষেত্রফল গ্রিড', icon: Grid3X3, accentCls: 'from-teal-500 to-cyan-500' },
+    { id: 'placevalue', category: 'numbers', labelEn: 'Place Value Blocks', labelBn: 'স্থানীয় মান ব্লক', icon: Layers, accentCls: 'from-lime-500 to-emerald-500' },
+    { id: 'clock', category: 'measurement', labelEn: 'Clock & Time', labelBn: 'ঘড়ি ও সময়', icon: Clock, accentCls: 'from-indigo-500 to-blue-500' },
+    { id: 'coords', category: 'geometry', labelEn: 'Coordinate Hunt', labelBn: 'স্থানাঙ্ক রত্ন', icon: MapPin, accentCls: 'from-rose-500 to-pink-500' },
+    { id: 'numberline', category: 'numbers', labelEn: 'Number Line Hop', labelBn: 'সংখ্যারেখা লাফ', icon: Footprints, accentCls: 'from-emerald-500 to-green-500' },
+    { id: 'symmetry', category: 'geometry', labelEn: 'Symmetry Mirror', labelBn: 'প্রতিসাম্য আয়না', icon: FlipHorizontal2, accentCls: 'from-fuchsia-500 to-purple-500' },
+    { id: 'probability', category: 'logic', labelEn: 'Spinner Lab', labelBn: 'সম্ভাব্যতা চাকা', icon: Disc, accentCls: 'from-amber-500 to-yellow-500' },
+    { id: 'money', category: 'measurement', labelEn: 'Taka Cashier', labelBn: 'টাকা ক্যাশিয়ার', icon: Banknote, accentCls: 'from-green-500 to-emerald-600' },
+    { id: 'bargraph', category: 'measurement', labelEn: 'Bar Chart Lab', labelBn: 'স্তম্ভচিত্র গ্রাফ', icon: BarChart3, accentCls: 'from-orange-500 to-red-500' },
+    { id: 'pattern', category: 'logic', labelEn: 'Pattern Detective', labelBn: 'প্যাটার্ন ধাঁধা', icon: Shapes, accentCls: 'from-cyan-500 to-sky-500' },
+    { id: 'volume', category: 'geometry', labelEn: '3D Cube Volume', labelBn: 'ঘনক আয়তন (3D)', icon: Box, accentCls: 'from-blue-500 to-indigo-600' },
+    { id: 'array', category: 'numbers', labelEn: 'Multiply Arrays', labelBn: 'গুণের অ্যারে গ্রিড', icon: LayoutGrid, accentCls: 'from-sky-500 to-blue-600' },
+    { id: 'factors', category: 'numbers', labelEn: 'Prime & Factors', labelBn: 'মৌলিক ও গুণনীয়ক', icon: GitBranch, accentCls: 'from-violet-500 to-indigo-500' },
+    { id: 'decimals', category: 'numbers', labelEn: 'Decimal 100-Grid', labelBn: 'দশমিক শতক গ্রিড', icon: Hash, accentCls: 'from-teal-500 to-emerald-500' },
+    { id: 'ratio', category: 'numbers', labelEn: 'Ratio Mixer', labelBn: 'অনুপাত মিক্সার', icon: FlaskConical, accentCls: 'from-pink-500 to-rose-500' },
+    { id: 'roman', category: 'numbers', labelEn: 'Roman Numerals', labelBn: 'রোমান সংখ্যা', icon: Landmark, accentCls: 'from-amber-500 to-orange-600' },
+    { id: 'divisibility', category: 'numbers', labelEn: 'Divisibility Sort', labelBn: 'বিভাজ্যতা বাছাই', icon: Filter, accentCls: 'from-emerald-500 to-cyan-500' },
+    { id: 'venn', category: 'logic', labelEn: 'Venn Sets Lab', labelBn: 'ভেন চিত্র সেট', icon: Orbit, accentCls: 'from-cyan-500 to-teal-500' },
+    { id: 'calendar', category: 'measurement', labelEn: 'Calendar Explorer', labelBn: 'ক্যালেন্ডার গণনা', icon: CalendarDays, accentCls: 'from-indigo-500 to-violet-500' },
+    { id: 'thermometer', category: 'measurement', labelEn: 'Thermometer Lab', labelBn: 'তাপমাত্রা ল্যাব', icon: Thermometer, accentCls: 'from-rose-500 to-orange-500' },
+    { id: 'capacity', category: 'measurement', labelEn: 'Liquid Beaker', labelBn: 'তরলের আয়তন', icon: Droplets, accentCls: 'from-sky-500 to-cyan-600' },
+    { id: 'triangle', category: 'geometry', labelEn: 'Triangle Lab', labelBn: 'ত্রিভুজ প্রকারভেদ', icon: Triangle, accentCls: 'from-purple-500 to-violet-600' },
+    { id: 'polygon', category: 'geometry', labelEn: 'Polygon Angles', labelBn: 'বহুভুজ ও কোণ', icon: Hexagon, accentCls: 'from-teal-500 to-sky-500' },
+    { id: 'speed', category: 'measurement', labelEn: 'Speed & Distance', labelBn: 'গতি ও দূরত্ব', icon: Gauge, accentCls: 'from-blue-500 to-cyan-500' },
+    { id: 'discount', category: 'measurement', labelEn: 'Discount Shop', labelBn: 'শতকরা ছাড় শপ', icon: Tag, accentCls: 'from-amber-500 to-rose-500' },
+    { id: 'magicsquare', category: 'logic', labelEn: 'Magic Square 3×3', labelBn: 'ম্যাজিক স্কয়ার', icon: Table2, accentCls: 'from-emerald-500 to-lime-500' },
   ];
+
+  const visibleTabs = useMemo(
+    () => (category === 'all' ? tabs : tabs.filter((t) => t.category === category)),
+    [category]
+  );
 
   // Pizza wedge helper
   const renderPizzaWedges = () => {
@@ -816,8 +799,8 @@ export const InteractiveMathPlayground: React.FC = () => {
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {isBn
-              ? 'দাঁড়িপাল্লা, পিজ্জা, লেজার, ফাংশন মেশিন, সংখ্যারেখা, প্রতিসাম্য আয়না, টাকা ক্যাশিয়ার, 3D ঘনকসহ ১৫টি মজার অ্যাক্টিভিটিতে গণিত শিখুন।'
-              : 'Explore 15 hands-on tools: balance, pizza, laser, function machine, number line, mirror symmetry, Taka cashier, 3D volume, and more.'}
+              ? 'সংখ্যা, ভগ্নাংশ, জ্যামিতি, পরিমাপ, টাকা, সময়, গ্রাফ ও লজিকসহ মোট ৩০টি ভিজ্যুয়াল ও ইন্টারঅ্যাকটিভ গণিত অনুশীলন।'
+              : 'Explore 30 hands-on math tools across Numbers, Geometry, Measurement, Money, Graphs & Logic.'}
           </p>
         </div>
 
@@ -843,9 +826,35 @@ export const InteractiveMathPlayground: React.FC = () => {
         </div>
       </div>
 
+      {/* Category Filter Strip */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+        {(
+          [
+            { id: 'all', bn: `সবগুলো (${fmt(30)})`, en: 'All (30)' },
+            { id: 'numbers', bn: `সংখ্যা ও বীজগণিত (${fmt(10)})`, en: 'Numbers & Algebra (10)' },
+            { id: 'geometry', bn: `জ্যামিতি ও স্থান (${fmt(7)})`, en: 'Geometry & Space (7)' },
+            { id: 'measurement', bn: `পরিমাপ, টাকা ও তথ্য (${fmt(8)})`, en: 'Measure, Money & Data (8)' },
+            { id: 'logic', bn: `লজিক ও ধাঁধা (${fmt(5)})`, en: 'Logic & Puzzles (5)' },
+          ] as { id: PlaygroundCategory; bn: string; en: string }[]
+        ).map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            onClick={() => setCategory(cat.id)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+              category === cat.id
+                ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/40'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {isBn ? cat.bn : cat.en}
+          </button>
+        ))}
+      </div>
+
       {/* Interactive Activity Switcher */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {tabs.map((tab) => {
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activity === tab.id;
           return (
@@ -1601,6 +1610,55 @@ export const InteractiveMathPlayground: React.FC = () => {
           onSolve={rewardSolve}
           onMiss={handleMiss}
         />
+      )}
+
+      {/* ================================================================= */}
+      {/* ACTIVITIES 16-30: EXPANDED INTERACTIVE MATH PACKS A & B           */}
+      {/* ================================================================= */}
+      {activity === 'array' && (
+        <MultiplicationArrayActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'factors' && (
+        <FactorPrimeLabActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'decimals' && (
+        <DecimalHundredGridActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'ratio' && (
+        <RatioPotionActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'roman' && (
+        <RomanNumeralActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'divisibility' && (
+        <DivisibilitySorterActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'venn' && (
+        <VennDiagramActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'calendar' && (
+        <CalendarDaysActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'thermometer' && (
+        <ThermometerLabActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'capacity' && (
+        <LiquidCapacityActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'triangle' && (
+        <TriangleClassifierActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'polygon' && (
+        <PolygonAnglesActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'speed' && (
+        <SpeedDistanceTrackActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'discount' && (
+        <PercentageDiscountActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
+      )}
+      {activity === 'magicsquare' && (
+        <MagicSquareActivity isBn={isBn} gradeLevel={gradeLevel} onSolve={rewardSolve} onMiss={handleMiss} />
       )}
     </div>
   );
