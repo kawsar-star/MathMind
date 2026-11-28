@@ -36,7 +36,10 @@ import { MathRenderer } from '../common/MathRenderer';
 import { useToast } from '../common/ToastContext';
 
 interface StudentOverviewProps {
-  onNavigate: (viewId: string, opts?: { domain?: string; labTool?: string }) => void;
+  onNavigate: (
+    viewId: string,
+    opts?: { domain?: string; labTool?: string; autoStart?: boolean }
+  ) => void;
 }
 
 export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) => {
@@ -297,7 +300,7 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
             </p>
           </div>
           <button
-            onClick={() => onNavigate('assessment')}
+            onClick={() => onNavigate('assessment', { autoStart: true })}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-sm font-semibold glass-btn-3d whitespace-nowrap shrink-0"
           >
             <Brain className="w-4 h-4" />
@@ -546,7 +549,12 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
-                onClick={() => onNavigate(currentObjective ? 'learning-path' : 'assessment')}
+                onClick={() =>
+                  onNavigate(
+                    currentObjective ? 'learning-path' : 'assessment',
+                    currentObjective ? undefined : { autoStart: true }
+                  )
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-indigo-400/50 bg-indigo-500/10 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors"
               >
                 {currentObjective ? (

@@ -57,6 +57,8 @@ import { useToast } from '../common/ToastContext';
 
 interface AdaptiveAssessmentProps {
   onAssessmentCompleted: (assessmentId: string) => void;
+  autoStart?: boolean;
+  onAutoStartConsumed?: () => void;
 }
 
 interface SavedAssessmentSession {
@@ -89,6 +91,8 @@ function getSessionStorageKey(uid: string): string {
 
 export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
   onAssessmentCompleted,
+  autoStart = false,
+  onAutoStartConsumed,
 }) => {
   const {
     firebaseUser,
@@ -144,6 +148,7 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
   });
 
   const advanceTimerRef = useRef<number | null>(null);
+  const autoStartLockRef = useRef<boolean>(false);
 
   useEffect(() => {
     setSelectedDomains(primaryDomains.map((d) => d.id));
@@ -230,7 +235,7 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
     );
   };
 
-  const startAssessment = () => {
+  const startAssessment = useCallback(() => {
     const startDiff = studentGradeLevel <= 2 ? 1 : studentGradeLevel >= 7 ? 3 : 2;
     const initialSet = new Set<string>();
     const initialSubskills = new Set<string>();
@@ -287,27 +292,37 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
     });
     setQuestionStartMs(Date.now());
     setPhase('running');
-  };
+  }, [
+    allQuestions,
+    clearSavedProgress,
+    isBn,
+    mode,
+    primaryDomains,
+    selectedDomains,
+    showToast,
+    studentGradeLevel,
+  ]);
 
-  const resumeSavedAssessment = () => {
-    if (!savedSession) return;
-    const restoredAsked = new Set(savedSession.askedIds);
-    const restoredSub = new Set(savedSession.askedSubskills);
-    const restoredMissed = new Set(savedSession.missedSubskills);
+  const resumeSavedAssessment = useCallback((sessionOverride?: SavedAssessmentSession) => {
+    const activeSession = sessionOverride || savedSession;
+    if (!activeSession) return;
+    const restoredAsked = new Set(activeSession.askedIds);
+    const restoredSub = new Set(activeSession.askedSubskills);
+    const restoredMissed = new Set(activeSession.missedSubskills);
     const foundQ =
-      allQuestions.find((q) => q.id === savedSession.currentQuestionId) ||
+      allQuestions.find((q) => q.id === activeSession.currentQuestionId) ||
       selectNextAdaptiveQuestion(
         allQuestions,
         restoredAsked,
-        savedSession.difficulty,
-        savedSession.selectedDomains,
-        savedSession.domainCounts,
+        activeSession.difficulty,
+        activeSession.selectedDomains,
+        activeSession.domainCounts,
         studentGradeLevel,
         {
           mcqOnly: true,
           askedSubskills: restoredSub,
           missedSubskills: restoredMissed,
-          domainAccuracy: savedSession.domainAccuracy,
+          domainAccuracy: activeSession.domainAccuracy,
         }
       );
 
@@ -317,19 +332,19 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
       return;
     }
 
-    setMode(savedSession.mode);
-    setTargetCount(savedSession.targetCount);
-    setSelectedDomains(savedSession.selectedDomains);
-    setDifficulty(savedSession.difficulty);
-    setConsecutiveCorrect(savedSession.consecutiveCorrect);
-    setConsecutiveWrong(savedSession.consecutiveWrong);
+    setMode(activeSession.mode);
+    setTargetCount(activeSession.targetCount);
+    setSelectedDomains(activeSession.selectedDomains);
+    setDifficulty(activeSession.difficulty);
+    setConsecutiveCorrect(activeSession.consecutiveCorrect);
+    setConsecutiveWrong(activeSession.consecutiveWrong);
     setAskedIds(restoredAsked);
     setAskedSubskills(restoredSub);
     setMissedSubskills(restoredMissed);
-    setDomainCounts(savedSession.domainCounts);
-    setDomainAccuracy(savedSession.domainAccuracy);
-    setResponses(savedSession.responses);
-    setElapsedSec(savedSession.elapsedSec);
+    setDomainCounts(activeSession.domainCounts);
+    setDomainAccuracy(activeSession.domainAccuracy);
+    setResponses(activeSession.responses);
+    setElapsedSec(activeSession.elapsedSec);
     setCurrentQuestion(foundQ);
     setAnswerInput('');
     setReasoningNote('');
@@ -337,12 +352,52 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
     setIsTransitioning(false);
     setAdaptationCue({
       direction: 'probe',
-      labelEn: `Resumed at Question ${savedSession.responses.length + 1} of ${savedSession.targetCount}`,
-      labelBn: `${toBnNum(savedSession.targetCount)}টির মধ্যে ${toBnNum(savedSession.responses.length + 1)} নং প্রশ্ন থেকে পুনরায় শুরু হয়েছে`,
+      labelEn: `Resumed at Question ${activeSession.responses.length + 1} of ${activeSession.targetCount}`,
+      labelBn: `${toBnNum(activeSession.targetCount)}টির মধ্যে ${toBnNum(activeSession.responses.length + 1)} নং প্রশ্ন থেকে পুনরায় শুরু হয়েছে`,
     });
     setQuestionStartMs(Date.now());
     setPhase('running');
-  };
+  }, [allQuestions, clearSavedProgress, savedSession, startAssessment, studentGradeLevel]);
+
+  // Direct launch into Question 1 (or resume in-progress session) when triggered by a Start Test button
+  useEffect(() => {
+    if (!autoStart) {
+      autoStartLockRef.current = false;
+      return;
+    }
+    if (autoStartLockRef.current || phase !== 'setup' || allQuestions.length === 0 || !firebaseUser) {
+      return;
+    }
+    autoStartLockRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(getSessionStorageKey(firebaseUser.uid));
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedAssessmentSession;
+        if (
+          parsed &&
+          Array.isArray(parsed.responses) &&
+          parsed.responses.length > 0 &&
+          parsed.responses.length < parsed.targetCount
+        ) {
+          resumeSavedAssessment(parsed);
+          onAutoStartConsumed?.();
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors and start fresh
+    }
+    startAssessment();
+    onAutoStartConsumed?.();
+  }, [
+    allQuestions.length,
+    autoStart,
+    firebaseUser,
+    onAutoStartConsumed,
+    phase,
+    resumeSavedAssessment,
+    startAssessment,
+  ]);
 
   const finishAndDiagnose = async (finalResponses: QuestionResponseRecord[]) => {
     if (!firebaseUser) return;
@@ -879,7 +934,7 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
               </button>
               <button
                 type="button"
-                onClick={resumeSavedAssessment}
+                onClick={() => resumeSavedAssessment()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-semibold glass-btn-amber whitespace-nowrap"
               >
                 <Play className="w-4 h-4" />

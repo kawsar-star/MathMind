@@ -123,6 +123,7 @@ const MathMindShell: React.FC = () => {
   const [practiceDomain, setPracticeDomain] = useState<string | undefined>(undefined);
   const [practiceTier, setPracticeTier] = useState<DifficultyTier | undefined>(undefined);
   const [labTool, setLabTool] = useState<string>('fraction-lab');
+  const [autoStartAssessment, setAutoStartAssessment] = useState<boolean>(false);
   const autoDirectedUidRef = useRef<string | null>(null);
 
   const [teacherSection, setTeacherSection] = useState<TeacherSectionId>('overview');
@@ -215,11 +216,12 @@ const MathMindShell: React.FC = () => {
 
   const handleStudentNavigate = (
     viewId: string,
-    opts?: { domain?: string; labTool?: string; tier?: DifficultyTier }
+    opts?: { domain?: string; labTool?: string; tier?: DifficultyTier; autoStart?: boolean }
   ) => {
     if (opts?.domain) setPracticeDomain(opts.domain);
     if (opts?.tier) setPracticeTier(opts.tier);
     if (opts?.labTool) setLabTool(opts.labTool);
+    setAutoStartAssessment(Boolean(opts?.autoStart));
     setStudentNav(viewId as StudentNavId);
     setMobileMenuOpen(false);
   };
@@ -361,11 +363,12 @@ const MathMindShell: React.FC = () => {
           <StudentOnboarding
             onComplete={() => {
               autoDirectedUidRef.current = firebaseUser.uid;
+              setAutoStartAssessment(true);
               setStudentNav('assessment');
               showToast(
                 language === 'bn'
-                  ? 'প্রোফাইল সেভ হয়েছে! এবার বয়স অনুযায়ী ১০০ নম্বরের টেস্ট দিন।'
-                  : 'Profile saved! Start your 100-mark age-matched test.',
+                  ? 'প্রোফাইল সেভ হয়েছে! বয়স অনুযায়ী ১০০ নম্বরের টেস্ট শুরু হলো।'
+                  : 'Profile saved! Starting your 100-mark age-matched test.',
                 'success'
               );
             }}
@@ -399,6 +402,8 @@ const MathMindShell: React.FC = () => {
       case 'assessment':
         return (
           <AdaptiveAssessmentEngine
+            autoStart={autoStartAssessment}
+            onAutoStartConsumed={() => setAutoStartAssessment(false)}
             onAssessmentCompleted={() => {
               setStudentNav('weakness-guide');
             }}
@@ -407,7 +412,10 @@ const MathMindShell: React.FC = () => {
       case 'weakness-guide':
         return (
           <SkillDiagnosisGuideWindow
-            onStartAssessment={() => setStudentNav('assessment')}
+            onStartAssessment={() => {
+              setAutoStartAssessment(true);
+              setStudentNav('assessment');
+            }}
             onPracticeDomain={(dom, tier) => {
               setPracticeDomain(dom);
               setPracticeTier(tier);
@@ -425,7 +433,10 @@ const MathMindShell: React.FC = () => {
       case 'intelligence':
         return (
           <IntelligenceDashboard
-            onStartAssessment={() => setStudentNav('assessment')}
+            onStartAssessment={() => {
+              setAutoStartAssessment(true);
+              setStudentNav('assessment');
+            }}
             onOpenRemedial={() => setStudentNav('learning-path')}
             onOpenWeaknessGuide={() => setStudentNav('weakness-guide')}
             onPracticeDomain={(dom) => {
@@ -442,7 +453,10 @@ const MathMindShell: React.FC = () => {
               setLabTool(toolId);
               setStudentNav('math-lab');
             }}
-            onStartAssessment={() => setStudentNav('assessment')}
+            onStartAssessment={() => {
+              setAutoStartAssessment(true);
+              setStudentNav('assessment');
+            }}
           />
         );
       case 'tutor':
