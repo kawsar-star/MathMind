@@ -24,6 +24,7 @@ import {
   Trophy,
   UserCheck,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -40,6 +41,7 @@ import { SkillDiagnosisGuideWindow } from './components/intelligence/SkillDiagno
 import { RemedialLearningView } from './components/remedial/RemedialLearningView';
 import { AiTutorAndSolver } from './components/tutor/AiTutorAndSolver';
 import { InteractiveMathLab } from './components/lab/InteractiveMathLab';
+import { InteractiveMathPlayground } from './components/lab/InteractiveMathPlayground';
 import { PracticeAndWorksheets } from './components/practice/PracticeAndWorksheets';
 import { OlympiadArena } from './components/olympiad/OlympiadArena';
 import { AchievementsAndReports } from './components/gamification/AchievementsAndReports';
@@ -59,6 +61,7 @@ type StudentNavId =
   | 'tutor'
   | 'quiz'
   | 'math-lab'
+  | 'playground'
   | 'worksheets'
   | 'olympiad'
   | 'achievements'
@@ -86,6 +89,7 @@ const STUDENT_VIEW_LABELS: Record<StudentNavId, { en: string; bn: string }> = {
   quiz: { en: 'Practice & Worksheets', bn: 'অনুশীলন ও ওয়ার্কশিট' },
   worksheets: { en: 'Practice & Worksheets', bn: 'অনুশীলন ও ওয়ার্কশিট' },
   'math-lab': { en: 'Math Lab & Games', bn: 'গণিত ল্যাব ও গেম' },
+  playground: { en: 'Smart Math Playground', bn: 'মজার ম্যাথ প্লেগ্রাউন্ড' },
   olympiad: { en: 'Olympiad Arena', bn: 'অলিম্পিয়াড চ্যালেঞ্জ' },
   achievements: { en: 'Awards & Reports', bn: 'অর্জন ও রিপোর্ট' },
   reports: { en: 'Awards & Reports', bn: 'অর্জন ও রিপোর্ট' },
@@ -254,6 +258,13 @@ const MathMindShell: React.FC = () => {
           icon: Sparkles,
           badgeCls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
           activeCls: 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300',
+        },
+        {
+          id: 'playground',
+          label: language === 'bn' ? 'মজার ম্যাথ প্লেগ্রাউন্ড' : 'Smart Math Playground',
+          icon: Wand2,
+          badgeCls: 'bg-pink-500/15 text-pink-600 dark:text-pink-400',
+          activeCls: 'bg-pink-500/12 border-pink-500/35 text-pink-700 dark:text-pink-300',
         },
         {
           id: 'math-lab',
@@ -480,6 +491,8 @@ const MathMindShell: React.FC = () => {
         );
       case 'math-lab':
         return <InteractiveMathLab key={labTool} initialTool={labTool} />;
+      case 'playground':
+        return <InteractiveMathPlayground />;
       case 'olympiad':
         return <OlympiadArena />;
       case 'achievements':

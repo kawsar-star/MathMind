@@ -14,6 +14,7 @@ import {
   Sparkles,
   Target,
   Trophy,
+  Wand2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -166,6 +167,18 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
       accent: 'text-emerald-600 dark:text-emerald-400',
       iconBg: 'bg-emerald-500/15 border-emerald-400/40',
       cardTint: 'border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 to-transparent hover:border-emerald-500/55',
+    },
+    {
+      id: 'playground',
+      title: language === 'bn' ? 'মজার ম্যাথ প্লেগ্রাউন্ড' : 'Smart Math Playground',
+      desc:
+        language === 'bn'
+          ? 'দাঁড়িপাল্লা, পিজ্জা, লেজার, সংখ্যারেখা, প্রতিসাম্য আয়না, টাকা ক্যাশিয়ার, 3D ঘনকসহ ১৫টি মজার অ্যাক্টিভিটি'
+          : '15 interactive labs: balance, pizza, laser, number line, symmetry, Taka cashier, 3D cubes & more',
+      icon: Wand2,
+      accent: 'text-pink-600 dark:text-pink-400',
+      iconBg: 'bg-pink-500/15 border-pink-400/40',
+      cardTint: 'border-pink-500/25 bg-gradient-to-br from-pink-500/10 to-transparent hover:border-pink-500/55',
     },
     {
       id: 'learning-path',
@@ -359,7 +372,7 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-slate-200/70 dark:border-slate-800/70">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-4 border-t border-slate-200/70 dark:border-slate-800/70">
           {quickActions.map((card, idx) => {
             const Icon = card.icon;
             return (
