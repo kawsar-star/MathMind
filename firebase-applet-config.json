@@ -1,12 +1,12 @@
 {
-  "projectId": "ai-studio-applet-webapp-3f2c2",
-  "appId": "1:987190544458:web:6b1a8ffae066e51b373eb3",
-  "apiKey": "AIzaSyBEX9YN7nWq39FwOBI5RgnxLr6dQth9VKY",
-  "authDomain": "ai-studio-applet-webapp-3f2c2.firebaseapp.com",
+  "projectId": "mathmindbd",
+  "appId": "1:229854347810:web:f49801056fc74844b0c07b",
+  "apiKey": "AIzaSyCdpreMTR5-1NtdwuwDSjxkS6tbfs66vtM",
+  "authDomain": "mathmindbd.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-ce8db9b1-415c-4657-930d-9e8f73cb90bc",
-  "storageBucket": "ai-studio-applet-webapp-3f2c2.firebasestorage.app",
-  "messagingSenderId": "987190544458",
+  "storageBucket": "mathmindbd.firebasestorage.app",
+  "messagingSenderId": "229854347810",
   "measurementId": "",
-  "oAuthClientId": "987190544458-f5vcp612rh2pmm86ti1n7b1bo3ese1i7.apps.googleusercontent.com",
+  "oAuthClientId": "229854347810-tt2l2je863tfnl399lln35ai9679af4q.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }
