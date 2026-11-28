@@ -22,6 +22,7 @@ import {
   getCurriculumLabel,
   getDomainLabel,
   getGradeLabel,
+  getSubskillLabel,
   getTierLabel,
   toBnNum,
 } from '../../i18n/translations';
@@ -43,10 +44,10 @@ import {
   recordLearningActivity,
   saveAssessmentRecord,
   saveRemedialPlan,
+  updateStudentAssessmentSummary,
   writeAuditLog,
 } from '../../services/firestoreService';
 import {
-  AiBackendUnavailableError,
   requestAssessmentDiagnosis,
   requestRemedialPlan,
 } from '../../services/aiService';
@@ -361,15 +362,7 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
         responses: finalResponses,
       });
     } catch (err) {
-      if (!(err instanceof AiBackendUnavailableError)) {
-        console.warn('AI diagnosis fallback (saving deterministic metrics):', err);
-        showToast(
-          isBn
-            ? 'ডোমেইন স্কোর সংরক্ষিত হয়েছে; এআই বিশ্লেষণে সাময়িক বিলম্ব হয়েছে।'
-            : 'Saved deterministic domain scores; AI diagnostic enrichment encountered a temporary error.',
-          'info'
-        );
-      }
+      console.warn('AI diagnosis fallback (saving deterministic metrics):', err);
     }
 
     try {
@@ -393,10 +386,29 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
         ...(aiDiagnosis ? { aiDiagnosis } : {}),
       });
 
+      await updateStudentAssessmentSummary(
+        firebaseUser.uid,
+        metrics.overallScore,
+        metrics.competencyCategory
+      );
+
       const weakDomains: string[] = metrics.domainScores
         .filter((d) => d.score < 70)
         .sort((a, b) => a.score - b.score)
         .map((d) => d.domain);
+
+      const defaultLevel =
+        metrics.overallScore < 55
+          ? ('Level A: Foundational Support' as const)
+          : metrics.overallScore < 80
+          ? ('Level B: Conceptual Reinforcement' as const)
+          : ('Level C: Advanced Development' as const);
+
+      const allowedLevels = new Set([
+        'Level A: Foundational Support',
+        'Level B: Conceptual Reinforcement',
+        'Level C: Advanced Development',
+      ]);
 
       try {
         const planData = await requestRemedialPlan({
@@ -410,85 +422,88 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
           language,
         });
 
+        const safeLevel = allowedLevels.has(planData?.interventionLevel)
+          ? planData.interventionLevel
+          : defaultLevel;
+        const rawObjectives = Array.isArray(planData?.objectives) ? planData.objectives.slice(0, 25) : [];
+
+        if (rawObjectives.length === 0) {
+          throw new Error('Empty remedial objectives returned');
+        }
+
         await saveRemedialPlan(firebaseUser.uid, {
           assessmentId: asmtId,
-          interventionLevel:
-            (planData.interventionLevel as any) ||
-            (metrics.overallScore < 55
-              ? 'Level A: Foundational Support'
-              : metrics.overallScore < 80
-              ? 'Level B: Conceptual Reinforcement'
-              : 'Level C: Advanced Development'),
+          interventionLevel: safeLevel,
           overallProgress: 0,
-          objectives: (planData.objectives || []).map((obj: any, idx: number) => ({
-            ...obj,
-            id: obj.id || `obj_${idx + 1}`,
-            order: obj.order || idx + 1,
+          objectives: rawObjectives.map((obj: any, idx: number) => ({
+            id: String(obj.id || `obj_${idx + 1}`),
+            order: Number(obj.order) || idx + 1,
+            domain: String(obj.domain || weakDomains[0] || 'Number Operations'),
+            subskill: String(obj.subskill || 'Core Foundations'),
+            title: String(obj.title || `Step ${idx + 1}`),
+            prerequisite: String(obj.prerequisite || 'Foundational Concepts'),
+            level: allowedLevels.has(obj.level) ? obj.level : safeLevel,
+            explanation: String(obj.explanation || 'Practice core problems and verify in Math Lab.'),
+            everydayExample: String(obj.everydayExample || 'Real-world numbers and sharing.'),
+            workedExample: String(obj.workedExample || 'Solve step-by-step carefully.'),
+            recommendedLabTool: String(obj.recommendedLabTool || 'number-line'),
+            targetMasteryPercent: Number(obj.targetMasteryPercent) || 80,
+            estimatedMinutes: Number(obj.estimatedMinutes) || 15,
             status: idx === 0 ? 'current' : 'upcoming',
           })),
         });
       } catch (planErr) {
-        if (planErr instanceof AiBackendUnavailableError) {
-          const priorityDomains = (
-            weakDomains.length ? weakDomains : metrics.domainScores.map((d) => d.domain)
-          ).slice(0, 4);
-          const fallbackDomains = priorityDomains.length
-            ? priorityDomains
-            : [primaryDomains[0]?.id || 'Number Sense'];
+        console.warn('Using deterministic remedial plan fallback:', planErr);
+        const priorityDomains = (
+          weakDomains.length ? weakDomains : metrics.domainScores.map((d) => d.domain)
+        ).slice(0, 4);
+        const fallbackDomains = priorityDomains.length
+          ? priorityDomains
+          : [primaryDomains[0]?.id || 'Number Sense'];
 
-          const pickLabTool = (dom: string) => {
-            if (dom.includes('Fraction')) return 'fraction-lab';
-            if (dom.includes('Algebra')) return 'algebra-balance';
-            if (dom.includes('Geometry') || dom.includes('Measurement')) return 'geometry-board';
-            if (dom.includes('Coordinate')) return 'coordinate-plane';
-            if (dom.includes('Probability') || dom.includes('Data')) return 'probability-sim';
-            return 'number-line';
-          };
+        const pickLabTool = (dom: string) => {
+          if (dom.includes('Fraction')) return 'fraction-lab';
+          if (dom.includes('Algebra')) return 'algebra-balance';
+          if (dom.includes('Geometry') || dom.includes('Measurement')) return 'geometry-board';
+          if (dom.includes('Coordinate')) return 'coordinate-plane';
+          if (dom.includes('Probability') || dom.includes('Data')) return 'probability-sim';
+          return 'number-line';
+        };
 
-          const level =
-            metrics.overallScore < 55
-              ? ('Level A: Foundational Support' as const)
-              : metrics.overallScore < 80
-              ? ('Level B: Conceptual Reinforcement' as const)
-              : ('Level C: Advanced Development' as const);
-
-          await saveRemedialPlan(firebaseUser.uid, {
-            assessmentId: asmtId,
-            interventionLevel: level,
-            overallProgress: 0,
-            objectives: fallbackDomains.map((dom, idx) => ({
-              id: `obj_${idx + 1}`,
-              order: idx + 1,
-              domain: dom,
-              subskill: 'Core Foundations',
-              title:
-                language === 'bn'
-                  ? `${getDomainLabel(dom, 'bn')} — ধাপে ধাপে অনুশীলন`
-                  : `${dom} — Step-by-Step Reinforcement`,
-              prerequisite:
-                language === 'bn' ? 'প্রাথমিক সংখ্যা ও ধারণা' : 'Foundational Number Concepts',
-              level,
-              explanation:
-                language === 'bn'
-                  ? 'মূল্যায়নের ফলাফলের ওপর ভিত্তি করে এই ডোমেইনের মূল ধারণা ও সহজ থেকে মাঝারি প্রশ্ন অনুশীলন করুন।'
-                  : 'Strengthen core understanding in this domain using guided examples and interactive lab models.',
-              everydayExample:
-                language === 'bn'
-                  ? 'দৈনন্দিন হিসাব ও বাজারের সহজ সমস্যা সমাধান।'
-                  : 'Everyday counting, sharing, and measurement scenarios.',
-              workedExample:
-                language === 'bn'
-                  ? 'সহজ ধাপ অনুসরণ করে প্রথম উদাহরণটি যাচাই করুন এবং ম্যাথ ল্যাবে চেষ্টা করুন।'
-                  : 'Break the problem into smaller steps and verify your answer visually in the Math Lab.',
-              recommendedLabTool: pickLabTool(dom),
-              targetMasteryPercent: 80,
-              estimatedMinutes: 15,
-              status: idx === 0 ? 'current' : 'upcoming',
-            })),
-          });
-        } else {
-          console.warn('Remedial plan generation deferred:', planErr);
-        }
+        await saveRemedialPlan(firebaseUser.uid, {
+          assessmentId: asmtId,
+          interventionLevel: defaultLevel,
+          overallProgress: 0,
+          objectives: fallbackDomains.map((dom, idx) => ({
+            id: `obj_${idx + 1}`,
+            order: idx + 1,
+            domain: dom,
+            subskill: 'Core Foundations',
+            title:
+              language === 'bn'
+                ? `${getDomainLabel(dom, 'bn')} — ধাপে ধাপে অনুশীলন`
+                : `${dom} — Step-by-Step Reinforcement`,
+            prerequisite:
+              language === 'bn' ? 'প্রাথমিক সংখ্যা ও ধারণা' : 'Foundational Number Concepts',
+            level: defaultLevel,
+            explanation:
+              language === 'bn'
+                ? 'মূল্যায়নের ফলাফলের ওপর ভিত্তি করে এই ডোমেইনের মূল ধারণা ও সহজ থেকে মাঝারি প্রশ্ন অনুশীলন করুন।'
+                : 'Strengthen core understanding in this domain using guided examples and interactive lab models.',
+            everydayExample:
+              language === 'bn'
+                ? 'দৈনন্দিন হিসাব ও বাজারের সহজ সমস্যা সমাধান।'
+                : 'Everyday counting, sharing, and measurement scenarios.',
+            workedExample:
+              language === 'bn'
+                ? 'সহজ ধাপ অনুসরণ করে প্রথম উদাহরণটি যাচাই করুন এবং ম্যাথ ল্যাবে চেষ্টা করুন।'
+                : 'Break the problem into smaller steps and verify your answer visually in the Math Lab.',
+            recommendedLabTool: pickLabTool(dom),
+            targetMasteryPercent: 80,
+            estimatedMinutes: 15,
+            status: idx === 0 ? 'current' : 'upcoming',
+          })),
+        });
       }
 
       const xpGain = Math.min(2500, finalResponses.length * 10 + Math.round(metrics.overallScore));
@@ -636,7 +651,7 @@ export const AdaptiveAssessmentEngine: React.FC<AdaptiveAssessmentProps> = ({
         nextCue = {
           direction: 'probe',
           labelEn: `Noted subskill gap in ${currentQuestion.subskill} — probing further`,
-          labelBn: `'${currentQuestion.subskill}'-এ দুর্বলতা চিহ্নিত — পরের ডোমেইনে যাওয়া হচ্ছে`,
+          labelBn: `'${getSubskillLabel(currentQuestion.subskill, 'bn')}'-এ দুর্বলতা চিহ্নিত — পরের ডোমেইনে যাওয়া হচ্ছে`,
         };
       }
 

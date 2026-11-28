@@ -110,6 +110,8 @@ const MathMindShell: React.FC = () => {
     setStudyMedium,
     theme,
     setTheme,
+    isGuestMode,
+    signInWithGoogle,
     logout,
   } = useAuth();
   const { showToast } = useToast();
@@ -701,10 +703,32 @@ const MathMindShell: React.FC = () => {
                 (language === 'bn' ? 'শিক্ষার্থী' : 'Learner')}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {getRoleLabel(userRole, language)}
+              {isGuestMode
+                ? language === 'bn'
+                  ? 'অতিথি মোড · এই ব্রাউজারে সেভ'
+                  : 'Guest Mode · Saved Locally'
+                : getRoleLabel(userRole, language)}
               {studentProfile?.studentCode ? ` · ${studentProfile.studentCode}` : ''}
             </p>
           </div>
+          {isGuestMode && (
+            <button
+              type="button"
+              onClick={() =>
+                signInWithGoogle().catch(() =>
+                  showToast(
+                    language === 'bn'
+                      ? 'Google সাইন-ইন পপআপ সম্পন্ন হয়নি; আপনি অতিথি মোডেই চালিয়ে যেতে পারেন।'
+                      : 'Google Sign-In did not complete; you can continue in Guest Mode.',
+                    'info'
+                  )
+                )
+              }
+              className="w-full mb-1.5 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/12 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+            >
+              {language === 'bn' ? 'Google দিয়ে ক্লাউড সিংক করুন' : 'Connect Google Sync'}
+            </button>
+          )}
           <button
             onClick={logout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"

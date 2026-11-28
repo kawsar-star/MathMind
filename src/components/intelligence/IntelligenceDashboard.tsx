@@ -37,6 +37,7 @@ import {
   getErrorCategoryLabel,
   getGradeLabel,
   getInterventionLevelLabel,
+  getSubskillLabel,
   getTierLabel,
   t,
   toBnNum,
@@ -411,9 +412,13 @@ export const IntelligenceDashboard: React.FC<IntelligenceDashboardProps> = ({
               </strong>{' '}
               ({getTierLabel(drillDomainObj.competencyCategory, language)}) ·{' '}
               {isBn ? 'সবল অংশ' : 'Strong subskills'}:{' '}
-              {drillDomainObj.strongSubskills.join(', ') || (isBn ? 'এখনো নেই' : 'None yet')} ·{' '}
-              {isBn ? 'অগ্রাধিকার ঘাটতি' : 'Priority gaps'}:{' '}
-              {drillDomainObj.weakSubskills.join(', ') || (isBn ? 'কোনো ভুল ধরা পড়েনি' : 'No errors observed')}
+              {drillDomainObj.strongSubskills
+                .map((s) => getSubskillLabel(s, language))
+                .join(', ') || (isBn ? 'এখনো নেই' : 'None yet')}{' '}
+              · {isBn ? 'অগ্রাধিকার ঘাটতি' : 'Priority gaps'}:{' '}
+              {drillDomainObj.weakSubskills
+                .map((s) => getSubskillLabel(s, language))
+                .join(', ') || (isBn ? 'কোনো ভুল ধরা পড়েনি' : 'No errors observed')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -618,7 +623,7 @@ export const IntelligenceDashboard: React.FC<IntelligenceDashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 mb-1.5">
-                      {getDomainLabel(finding.domain, language)} · {finding.subskill}
+                      {getDomainLabel(finding.domain, language)} · {getSubskillLabel(finding.subskill, language)}
                     </div>
                     <p className="text-xs text-slate-700 dark:text-slate-300 mb-2">
                       <MathRenderer content={finding.explanation} />

@@ -11,6 +11,7 @@ import {
   Layers,
   Moon,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trophy,
   X,
@@ -127,7 +128,7 @@ function buildAuthDiagnostic(
 }
 
 export const LandingAndAuth: React.FC = () => {
-  const { signInWithGoogle, firestoreOnline, language, setLanguage, theme, setTheme } = useAuth();
+  const { signInWithGoogle, enterGuestMode, firestoreOnline, language, setLanguage, theme, setTheme } = useAuth();
   const { showToast } = useToast();
   const [signingIn, setSigningIn] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
@@ -154,6 +155,16 @@ export const LandingAndAuth: React.FC = () => {
     } finally {
       setSigningIn(false);
     }
+  };
+
+  const handleGuestEntry = () => {
+    enterGuestMode(language === 'bn' ? 'অতিথি শিক্ষার্থী' : 'Guest Learner');
+    showToast(
+      language === 'bn'
+        ? 'অতিথি মোডে প্রবেশ সফল হয়েছে! আপনার অগ্রগতি এই ব্রাউজারে সংরক্ষিত থাকবে।'
+        : 'Entered Guest Mode! Your progress saves locally in this browser.',
+      'success'
+    );
   };
 
   const handleCopyHostname = async () => {
@@ -198,7 +209,15 @@ export const LandingAndAuth: React.FC = () => {
             </a>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleGuestEntry}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              {isBn ? 'অতিথি প্রবেশ' : 'Guest Mode'}
+            </button>
             <button
               onClick={handleGoogleSignIn}
               disabled={signingIn}
@@ -265,14 +284,22 @@ export const LandingAndAuth: React.FC = () => {
                   : 'MATHMIND AI measures conceptual understanding across 12 mathematical domains, isolates root misconceptions with evidence from actual responses, builds personalized remedial paths, and coaches learners from foundational fluency to Olympiad proof.'}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3.5">
                 <button
                   onClick={handleGoogleSignIn}
                   disabled={signingIn}
-                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white font-semibold text-sm glass-btn-3d disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-semibold text-sm glass-btn-3d disabled:opacity-60 whitespace-nowrap"
                 >
                   {signingIn ? (isBn ? 'প্রবেশ করছে...' : 'Signing in...') : t(language, 'signInGoogle')}
                   <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGuestEntry}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-sm glass-btn-3d whitespace-nowrap"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {isBn ? 'লগইন ছাড়াই শুরু করুন (অতিথি)' : 'Continue as Guest (Free · No Login)'}
                 </button>
                 <a
                   href="#engine"
@@ -348,6 +375,21 @@ export const LandingAndAuth: React.FC = () => {
                       ))}
                     </ol>
                   )}
+                  <div className="mt-3 pt-3 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-slate-700 dark:text-slate-300">
+                      {isBn
+                        ? 'এখনই কোনো সেটআপ ছাড়াই পড়াশোনা শুরু করতে চাইলে:'
+                        : 'Want to start learning immediately without sign-in setup?'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleGuestEntry}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {isBn ? 'অতিথি হিসেবে প্রবেশ করুন' : 'Enter as Guest Now'}
+                    </button>
+                  </div>
                 </div>
               )}
             </motion.div>
@@ -463,13 +505,22 @@ export const LandingAndAuth: React.FC = () => {
                   : 'Every student record is protected by strict Firestore security rules, isolated PII storage, deterministic math verification, and transparent benchmark reporting.'}
               </p>
             </div>
-            <button
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold hover:opacity-90 transition-all hover:-translate-y-0.5 shadow-lg whitespace-nowrap shrink-0"
-            >
-              {isBn ? 'ওয়ার্কস্পেস চালু করুন' : 'Launch Workspace'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleGuestEntry}
+                className="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-500/20 transition-all whitespace-nowrap"
+              >
+                {isBn ? 'অতিথি হিসেবে শুরু করুন' : 'Start as Guest'}
+              </button>
+              <button
+                onClick={handleGoogleSignIn}
+                disabled={signingIn}
+                className="px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold hover:opacity-90 transition-all hover:-translate-y-0.5 shadow-lg whitespace-nowrap"
+              >
+                {isBn ? 'ওয়ার্কস্পেস চালু করুন' : 'Launch Workspace'}
+              </button>
+            </div>
           </section>
         </section>
       </main>

@@ -17,7 +17,6 @@ import {
   WorksheetDoc,
 } from '../../types/mathmind';
 import {
-  AiBackendUnavailableError,
   requestAiPracticeGeneration,
 } from '../../services/aiService';
 import {
@@ -179,24 +178,14 @@ export const PracticeAndWorksheets: React.FC<PracticeProps> = ({
           : 'Generated NCTB-aligned AI practice quiz.',
         'success'
       );
-    } catch (err) {
-      if (err instanceof AiBackendUnavailableError) {
-        launchCuratedQuiz();
-        showToast(
-          studyMedium === 'bangla_medium'
-            ? 'স্ট্যাটিক হোস্টিং মোডে NCTB কিউরেটেড কুইজ চালু করা হয়েছে।'
-            : 'Loaded curated NCTB quiz for static hosting mode.',
-          'info'
-        );
-      } else {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : language === 'bn'
-            ? 'কুইজ তৈরি করা যায়নি।'
-            : 'Quiz generation failed.';
-        showToast(msg, 'error');
-      }
+    } catch {
+      launchCuratedQuiz();
+      showToast(
+        studyMedium === 'bangla_medium'
+          ? 'NCTB কিউরেটেড অনুশীলন কুইজ চালু করা হয়েছে।'
+          : 'Loaded curated NCTB practice quiz.',
+        'info'
+      );
     } finally {
       setQuizLoading(false);
     }
@@ -307,74 +296,64 @@ export const PracticeAndWorksheets: React.FC<PracticeProps> = ({
           : 'Worksheet generated & saved to Firestore.',
         'success'
       );
-    } catch (err) {
-      if (err instanceof AiBackendUnavailableError) {
-        let fallbackQuestions = filterQuestionsForStudent({
+    } catch {
+      let fallbackQuestions = filterQuestionsForStudent({
+        pool: allQuestions,
+        studentGradeLevel,
+        domain: wsDomain,
+        difficultyTier: wsTier,
+        includeAllDomains: false,
+      }).slice(0, wsCount);
+
+      if (fallbackQuestions.length < Math.min(3, wsCount)) {
+        fallbackQuestions = filterQuestionsForStudent({
           pool: allQuestions,
           studentGradeLevel,
           domain: wsDomain,
           difficultyTier: wsTier,
-          includeAllDomains: false,
+          includeAllDomains: true,
         }).slice(0, wsCount);
+      }
 
-        if (fallbackQuestions.length < Math.min(3, wsCount)) {
-          fallbackQuestions = filterQuestionsForStudent({
-            pool: allQuestions,
-            studentGradeLevel,
-            domain: wsDomain,
-            difficultyTier: wsTier,
-            includeAllDomains: true,
-          }).slice(0, wsCount);
-        }
+      const numericDiff = difficultyTierToNumeric(wsTier);
+      const wsPayload: Omit<WorksheetDoc, 'id' | 'ownerId' | 'createdAt'> = {
+        title:
+          studyMedium === 'bangla_medium'
+            ? `${getDomainLabel(wsDomain, 'bn')} — ${TIER_LABELS[wsTier].bn.split(' ')[0]} NCTB ওয়ার্কশিট`
+            : `${wsDomain} — ${TIER_LABELS[wsTier].en} NCTB Worksheet`,
+        domain: wsDomain,
+        grade: studentProfile?.grade || 'Grade 1',
+        difficulty: numericDiff,
+        worksheetType: wsType,
+        questions: fallbackQuestions.map((q, i) => {
+          const loc = getLocalizedQuestion(q, language, studyMedium);
+          return {
+            id: q.id || `wsq_${i}`,
+            prompt: loc.prompt,
+            options: loc.options || [],
+            correctAnswer: loc.correctAnswer,
+            explanation: loc.explanation,
+          };
+        }),
+      };
 
-        const numericDiff = difficultyTierToNumeric(wsTier);
-        const wsPayload: Omit<WorksheetDoc, 'id' | 'ownerId' | 'createdAt'> = {
-          title:
-            studyMedium === 'bangla_medium'
-              ? `${getDomainLabel(wsDomain, 'bn')} — ${TIER_LABELS[wsTier].bn.split(' ')[0]} NCTB ওয়ার্কশিট`
-              : `${wsDomain} — ${TIER_LABELS[wsTier].en} NCTB Worksheet`,
-          domain: wsDomain,
-          grade: studentProfile?.grade || 'Grade 1',
-          difficulty: numericDiff,
-          worksheetType: wsType,
-          questions: fallbackQuestions.map((q, i) => {
-            const loc = getLocalizedQuestion(q, language, studyMedium);
-            return {
-              id: q.id || `wsq_${i}`,
-              prompt: loc.prompt,
-              options: loc.options || [],
-              correctAnswer: loc.correctAnswer,
-              explanation: loc.explanation,
-            };
-          }),
-        };
-
-        try {
-          const id = await saveWorksheetDoc(firebaseUser.uid, wsPayload);
-          setActiveWorksheet({ ...wsPayload, id, ownerId: firebaseUser.uid });
-          showToast(
-            studyMedium === 'bangla_medium'
-              ? 'NCTB কিউরেটেড ওয়ার্কশিট তৈরি ও সংরক্ষণ করা হয়েছে।'
-              : 'NCTB curated worksheet generated & saved to Firestore.',
-            'success'
-          );
-        } catch (saveErr) {
-          const saveMsg =
-            saveErr instanceof Error
-              ? saveErr.message
-              : language === 'bn'
-              ? 'ওয়ার্কশিট সংরক্ষণ করা যায়নি।'
-              : 'Unable to save worksheet.';
-          showToast(saveMsg, 'error');
-        }
-      } else {
-        const msg =
-          err instanceof Error
-            ? err.message
+      try {
+        const id = await saveWorksheetDoc(firebaseUser.uid, wsPayload);
+        setActiveWorksheet({ ...wsPayload, id, ownerId: firebaseUser.uid });
+        showToast(
+          studyMedium === 'bangla_medium'
+            ? 'NCTB কিউরেটেড ওয়ার্কশিট তৈরি ও সংরক্ষণ করা হয়েছে।'
+            : 'NCTB curated worksheet generated & saved to Firestore.',
+          'success'
+        );
+      } catch (saveErr) {
+        const saveMsg =
+          saveErr instanceof Error
+            ? saveErr.message
             : language === 'bn'
-            ? 'ওয়ার্কশিট তৈরি করা যায়নি।'
-            : 'Worksheet generation failed.';
-        showToast(msg, 'error');
+            ? 'ওয়ার্কশিট সংরক্ষণ করা যায়নি।'
+            : 'Unable to save worksheet.';
+        showToast(saveMsg, 'error');
       }
     } finally {
       setWsLoading(false);

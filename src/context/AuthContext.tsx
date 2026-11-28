@@ -29,6 +29,14 @@ import {
 } from '../firebase/config';
 import { ensureDailyStreakReminderNotification } from '../services/firestoreService';
 import {
+  enterGuestWorkspace,
+  exitGuestWorkspace,
+  GUEST_UPDATED_EVENT,
+  GuestWorkspaceState,
+  isGuestUid,
+  readGuestWorkspace,
+} from '../services/guestStorage';
+import {
   AssessmentRecord,
   AuditLog,
   ClassRoom,
@@ -81,6 +89,8 @@ interface AuthContextValue {
   setStudyMedium: (medium: StudyMedium) => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
+  isGuestMode: boolean;
+  enterGuestMode: (displayName?: string) => void;
   signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -112,10 +122,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [assessmentsLoaded, setAssessmentsLoaded] = useState(false);
   const [firestoreOnline, setFirestoreOnline] = useState(true);
+  const initialStoredLang: Language = (() => {
+    try {
+      return window.localStorage.getItem('mathmind_lang') === 'bn' ? 'bn' : 'en';
+    } catch {
+      return 'en';
+    }
+  })();
+
   const [activePortal, setActivePortal] = useState<UserRole>('student');
-  const [language, setLanguageState] = useState<Language>('en');
-  const [studyMedium, setStudyMediumState] = useState<StudyMedium>('english_version');
+  const [isGuestMode, setIsGuestMode] = useState(false);
+  const [language, setLanguageState] = useState<Language>(initialStoredLang);
+  const [studyMedium, setStudyMediumState] = useState<StudyMedium>(
+    initialStoredLang === 'bn' ? 'bangla_medium' : 'english_version'
+  );
   const [theme, setThemeState] = useState<ThemeMode>('dark');
+
+  const applyGuestState = (ws: GuestWorkspaceState) => {
+    const syntheticUser = {
+      uid: ws.userAccount.uid,
+      displayName: ws.userAccount.displayName,
+      email: 'guest@mathmind.local',
+      emailVerified: false,
+      isAnonymous: true,
+    } as unknown as User;
+    setFirebaseUser(syntheticUser);
+    setIsGuestMode(true);
+    setUserAccount(ws.userAccount);
+    setStudentProfile(ws.studentProfile);
+    setAssessments(ws.assessments);
+    setRemedialPlans(ws.remedialPlans);
+    setQuizAttempts(ws.quizAttempts);
+    setOlympiadAttempts(ws.olympiadAttempts);
+    setWorksheets(ws.worksheets);
+    setNotifications(ws.notifications);
+    setActivePortal('student');
+    if (ws.userAccount.preferredLanguage) setLanguageState(ws.userAccount.preferredLanguage);
+    if (ws.userAccount.studyMedium) {
+      setStudyMediumState(ws.userAccount.studyMedium);
+    }
+    if (ws.userAccount.theme) setThemeState(ws.userAccount.theme);
+    setProfileLoaded(true);
+    setAssessmentsLoaded(true);
+    setAuthReady(true);
+  };
 
   // Keep <html> dark class synchronized
   useEffect(() => {
@@ -146,8 +196,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Auth listener & user bootstrap
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
       if (!user) {
+        const guestWs = readGuestWorkspace();
+        if (guestWs?.active) {
+          applyGuestState(guestWs);
+          return;
+        }
+        setFirebaseUser(null);
+        setIsGuestMode(false);
         setUserAccount(null);
         setStudentProfile(null);
         setAssessments([]);
@@ -165,6 +221,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      setFirebaseUser(user);
+      setIsGuestMode(false);
+      exitGuestWorkspace();
+
       try {
         const userRef = doc(db, 'users', user.uid);
         const snap = await getDoc(userRef);
@@ -173,12 +233,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (!snap.exists()) {
           const initialRole: UserRole = isBootstrappedAdmin ? 'super_admin' : 'student';
+          let chosenLang: Language = 'en';
+          try {
+            if (window.localStorage.getItem('mathmind_lang') === 'bn') chosenLang = 'bn';
+          } catch {
+            // ignore storage restriction
+          }
+          const chosenMedium: StudyMedium =
+            chosenLang === 'bn' ? 'bangla_medium' : 'english_version';
+          const safeDisplayName =
+            (user.displayName || '').trim().slice(0, 120) || 'MathMind Learner';
           const newAccount: Omit<UserAccount, 'createdAt' | 'updatedAt'> = {
             uid: user.uid,
-            displayName: user.displayName || 'MathMind Learner',
+            displayName: safeDisplayName,
             role: initialRole,
-            preferredLanguage: 'en',
-            studyMedium: 'english_version',
+            preferredLanguage: chosenLang,
+            studyMedium: chosenMedium,
             theme: 'dark',
             onboardingCompleted: false,
             xp: 0,
@@ -218,9 +288,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsub();
   }, []);
 
-  // Live Firestore subscriptions ONLY after auth is ready & user is signed in
+  // Sync Guest Workspace changes reactively
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!isGuestMode) return;
+    const onGuestSync = () => {
+      const ws = readGuestWorkspace();
+      if (ws?.active) {
+        applyGuestState(ws);
+      }
+    };
+    window.addEventListener(GUEST_UPDATED_EVENT, onGuestSync);
+    return () => window.removeEventListener(GUEST_UPDATED_EVENT, onGuestSync);
+  }, [isGuestMode]);
+
+  // Live Firestore subscriptions ONLY after auth is ready & user is signed in (non-guest)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || isGuestMode || isGuestUid(firebaseUser.uid)) return;
 
     const uid = firebaseUser.uid;
     const unsubs: (() => void)[] = [];
@@ -427,11 +510,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ).catch((err) => console.warn('Daily streak reminder skipped:', err));
   }, [authReady, firebaseUser?.uid, userAccount?.lastActiveDate, activePortal, notifications.length]);
 
+  const enterGuestMode = (displayName?: string) => {
+    const ws = enterGuestWorkspace(language, theme, displayName);
+    applyGuestState(ws);
+  };
+
   const signInWithGoogle = async () => {
     await signInWithPopup(auth, googleProvider);
   };
 
   const logout = async () => {
+    if (isGuestMode || isGuestUid(firebaseUser?.uid)) {
+      exitGuestWorkspace();
+      setIsGuestMode(false);
+      setFirebaseUser(null);
+      setUserAccount(null);
+      setStudentProfile(null);
+      setAssessments([]);
+      setRemedialPlans([]);
+      setQuizAttempts([]);
+      setOlympiadAttempts([]);
+      setWorksheets([]);
+      setNotifications([]);
+      setProfileLoaded(false);
+      setAssessmentsLoaded(false);
+      return;
+    }
     await signOut(auth);
   };
 
@@ -481,6 +585,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setStudyMedium,
         theme,
         setTheme,
+        isGuestMode,
+        enterGuestMode,
         signInWithGoogle,
         logout,
       }}

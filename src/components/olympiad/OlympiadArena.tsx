@@ -362,14 +362,17 @@ export const OlympiadArena: React.FC = () => {
         language,
       });
       setAiCoachHint(`${res.hintText} (${res.guidingQuestion})`);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : language === 'bn'
-          ? 'এআই ইঙ্গিত সেবা এই মুহূর্তে পাওয়া যাচ্ছে না।'
-          : 'Hint service unavailable.';
-      showToast(msg, 'error');
+    } catch {
+      const insight =
+        language === 'bn' && selectedProblem.keyInsightBn
+          ? selectedProblem.keyInsightBn
+          : selectedProblem.keyInsight;
+      setAiCoachHint(
+        insight ||
+          (language === 'bn'
+            ? 'ছোট সংখ্যা দিয়ে প্যাটার্ন পরীক্ষা করে তারপর সাধারণ নিয়মে পৌঁছানোর চেষ্টা করো।'
+            : 'Test small cases (n = 1, 2, 3) first to uncover the invariant or pattern.')
+      );
     } finally {
       setLoadingCoach(false);
     }
@@ -539,14 +542,14 @@ export const OlympiadArena: React.FC = () => {
           : `New AI-Generated Olympiad problem created for ${targetDiv.labelEn} (${targetDiv.ageEn})!`,
         'success'
       );
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : language === 'bn'
-          ? 'সমস্যা তৈরি করা যায়নি।'
-          : 'Problem generation failed.';
-      showToast(msg, 'error');
+    } catch {
+      handleNextRandomProblem();
+      showToast(
+        language === 'bn'
+          ? 'কিউরেটেড অলিম্পিয়াড ভাণ্ডার থেকে একটি নতুন র‍্যান্ডম চ্যালেঞ্জ লোড হয়েছে!'
+          : 'Loaded a fresh random Olympiad challenge from your grade-matched deck!',
+        'info'
+      );
     } finally {
       setGeneratingProblem(false);
     }

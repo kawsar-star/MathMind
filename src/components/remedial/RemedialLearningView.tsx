@@ -14,6 +14,7 @@ import {
   getDomainLabel,
   getGradeLabel,
   getInterventionLevelLabel,
+  getSubskillLabel,
   toBnNum,
 } from '../../i18n/translations';
 import { GuidedLesson, RemedialObjective } from '../../types/mathmind';
@@ -428,7 +429,7 @@ export const RemedialLearningView: React.FC<RemedialProps> = ({
             <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="text-xs text-cyan-600 dark:text-cyan-400 font-semibold mb-1">
-                  {isBn ? '০১. শিখনফল' : '01. Learning Objective'} · {selectedLesson.subskill}
+                  {isBn ? '০১. শিখনফল' : '01. Learning Objective'} · {getSubskillLabel(selectedLesson.subskill, language)}
                 </div>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white">
                   {isBn ? selectedLesson.titleBn : selectedLesson.title}

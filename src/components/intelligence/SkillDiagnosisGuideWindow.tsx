@@ -19,6 +19,7 @@ import {
   getAgeBandLabel,
   getDomainLabel,
   getGradeLabel,
+  getSubskillLabel,
   getTierLabel,
   toBnNum,
 } from '../../i18n/translations';
@@ -324,7 +325,7 @@ export const SkillDiagnosisGuideWindow: React.FC<SkillDiagnosisGuideWindowProps>
                       <span className="font-semibold">
                         {isBn ? 'দুর্বল অংশ: ' : 'Specific topics to practice: '}
                       </span>
-                      {dom.weakSubskills.join(', ')}
+                      {dom.weakSubskills.map((s) => getSubskillLabel(s, language)).join(', ')}
                     </p>
                   )}
 
@@ -457,7 +458,7 @@ export const SkillDiagnosisGuideWindow: React.FC<SkillDiagnosisGuideWindowProps>
                     <p className="text-xs text-slate-600 dark:text-slate-400">
                       {dom.weakSubskills.length > 0
                         ? isBn
-                          ? `বিশেষ ফোকাস: ${dom.weakSubskills.join(', ')}`
+                          ? `বিশেষ ফোকাস: ${dom.weakSubskills.map((s) => getSubskillLabel(s, 'bn')).join(', ')}`
                           : `Focus on: ${dom.weakSubskills.join(', ')}`
                         : isBn
                         ? 'সহজ থেকে মধ্যম মানের অনুশীলন দিয়ে দক্ষতা বাড়ান।'
@@ -513,7 +514,10 @@ export const SkillDiagnosisGuideWindow: React.FC<SkillDiagnosisGuideWindowProps>
                         {getDomainLabel(dom.domain, language)}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {dom.strongSubskills.slice(0, 2).join(', ') ||
+                        {dom.strongSubskills
+                          .slice(0, 2)
+                          .map((s) => getSubskillLabel(s, language))
+                          .join(', ') ||
                           getTierLabel(dom.competencyCategory, language)}
                       </p>
                     </div>

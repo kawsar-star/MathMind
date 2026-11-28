@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Shield, Sliders, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DEFAULT_AGE_BANDS } from '../../data/domainsAndCurriculum';
@@ -47,6 +47,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ mode, initialTab = 'ov
   const [mastery, setMastery] = useState(systemSettings.masteryThreshold);
   const [aiLimit, setAiLimit] = useState(systemSettings.aiDailyLimitPerStudent);
   const [ageBandsText, setAgeBandsText] = useState((systemSettings.ageBands || DEFAULT_AGE_BANDS).join(', '));
+
+  useEffect(() => {
+    setReTeach(systemSettings.reTeachThreshold);
+    setGuided(systemSettings.guidedThreshold);
+    setMastery(systemSettings.masteryThreshold);
+    setAiLimit(systemSettings.aiDailyLimitPerStudent);
+    setAgeBandsText((systemSettings.ageBands || DEFAULT_AGE_BANDS).join(', '));
+  }, [systemSettings]);
 
   // Curriculum upload/config state
   const [currName, setCurrName] = useState('NCTB Bangladesh — Verified Mathematics');

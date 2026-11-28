@@ -11,10 +11,12 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { toBnNum } from '../../i18n/translations';
 import {
+  AiBackendUnavailableError,
   requestStepByStepSolve,
   requestTutorReply,
 } from '../../services/aiService';
 import { recordLearningActivity, saveTutorSession } from '../../services/firestoreService';
+import { evaluateClientMath, normalizeBengaliDigits } from '../../utils/mathUtils';
 import { TutorMessage } from '../../types/mathmind';
 import { MathRenderer } from '../common/MathRenderer';
 import { useToast } from '../common/ToastContext';
@@ -25,6 +27,11 @@ export const AiTutorAndSolver: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'tutor' | 'solver'>('tutor');
 
+  const welcomeEn =
+    'Hello! I am your MATHMIND AI Mathematics Tutor. Ask me to explain a concept (**Teach Me**), guide you without giving away the answer (**Give Me a Hint**), or review your step-by-step work (**Check My Solution**).';
+  const welcomeBn =
+    'স্বাগতম! আমি আপনার ম্যাথমাইন্ড এআই গণিত শিক্ষক। যেকোনো ধারণা সহজভাবে বুঝতে (**আমাকে শেখান**), উত্তর না বলে সহায়ক ধাপ পেতে (**ইঙ্গিত দিন**), অথবা আপনার সমাধান যাচাই করতে (**আমার সমাধান দেখুন**) প্রশ্ন করুন।';
+
   // Tutor state
   const [tutorMode, setTutorMode] = useState<'teach_me' | 'give_hint' | 'check_solution'>('teach_me');
   const [tutorInput, setTutorInput] = useState('');
@@ -32,7 +39,7 @@ export const AiTutorAndSolver: React.FC = () => {
     {
       id: 'welcome',
       role: 'model',
-      text: 'Hello! I am your MATHMIND AI Mathematics Tutor. Ask me to explain a concept (**Teach Me**), guide you without giving away the answer (**Give Me a Hint**), or review your step-by-step work (**Check My Solution**).',
+      text: language === 'bn' ? welcomeBn : welcomeEn,
       timestamp: new Date().toISOString(),
     },
   ]);
@@ -122,13 +129,36 @@ export const AiTutorAndSolver: React.FC = () => {
         }
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : language === 'bn'
-          ? 'টিউটর উত্তর পাওয়া যায়নি।'
-          : 'Tutor request failed.';
-      showToast(msg, 'error');
+      if (err instanceof AiBackendUnavailableError) {
+        const numeric = evaluateClientMath(normalizeBengaliDigits(text));
+        const isBnMode = language === 'bn';
+        const fallbackMsg: TutorMessage = {
+          id: `m_${Date.now()}`,
+          role: 'model',
+          text:
+            numeric !== null
+              ? isBnMode
+                ? `আপনার রাশি \`${text}\`-এর হিসাবকৃত মান হলো **$${toBnNum(numeric, 'bn')}$**। প্রথমে বন্ধনী ও গুণ-ভাগ এবং শেষে যোগ-বিয়োগ অনুসরণ করুন।`
+                : `Evaluating \`${text}\` step-by-step with order of operations gives **$${numeric}$**.`
+              : isBnMode
+              ? tutorMode === 'give_hint'
+                ? 'ইঙ্গিত: প্রদত্ত সংখ্যাগুলো তালিকাভুক্ত করুন এবং অজানা রাশিকে $x$ ধরে একটি ছোট সমীকরণ তৈরি করার চেষ্টা করুন।'
+                : 'প্রতিটি ধাপে উভয় পক্ষে সমতা বজায় রেখে কাজ করুন। কোনো নির্দিষ্ট গাণিতিক রাশি (যেমন `3x - 7 = 14`) লিখলে আমি ধাপে ধাপে যাচাই করে দেব।'
+              : tutorMode === 'give_hint'
+              ? 'Hint: List the given quantities, assign $x$ to the unknown, and apply inverse operations step-by-step.'
+              : 'Break the problem into smaller operations and verify each step. Share a numeric expression or equation for an exact check!',
+          timestamp: new Date().toISOString(),
+        };
+        setMessages([...nextHistory, fallbackMsg]);
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : language === 'bn'
+            ? 'টিউটর উত্তর পাওয়া যায়নি।'
+            : 'Tutor request failed.';
+        showToast(msg, 'error');
+      }
     } finally {
       setTutorLoading(false);
     }
@@ -191,21 +221,49 @@ export const AiTutorAndSolver: React.FC = () => {
         }
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : language === 'bn'
-          ? 'সমাধান করা সম্ভব হয়নি।'
-          : 'Solver failed.';
-      showToast(msg, 'error');
+      if (err instanceof AiBackendUnavailableError) {
+        const numeric = evaluateClientMath(normalizeBengaliDigits(solveInput.trim()));
+        const isBnMode = language === 'bn';
+        setSolveResult({
+          problemInterpretation: isBnMode
+            ? `সমস্যা বিশ্লেষণ: ${solveInput.trim()}`
+            : `Interpreting expression: ${solveInput.trim()}`,
+          relevantFormulas: [
+            isBnMode ? 'BODMAS / সমীকরণের ভারসাম্য নিয়ম' : 'Order of Operations & Inverse Balancing',
+          ],
+          steps: [
+            {
+              stepNumber: 1,
+              title: isBnMode ? 'গাণিতিক বিশ্লেষণ' : 'Parse & Evaluate',
+              expression: solveInput.trim(),
+              explanation:
+                numeric !== null
+                  ? isBnMode
+                    ? `ধাপে ধাপে হিসাব করে মান পাওয়া যায় ${toBnNum(numeric, 'bn')}।`
+                    : `Evaluating the expression gives ${numeric}.`
+                  : isBnMode
+                  ? 'স্ট্যাটিক মোডে জটিল সমীকরণের জন্য লাইভ ব্যাকএন্ড সার্ভার সক্রিয় করুন অথবা সংখ্যাত্মক রাশি লিখুন।'
+                  : 'For algebraic equations in offline/static mode, evaluate numeric steps one at a time or connect the backend server.',
+            },
+          ],
+          finalAnswer: numeric !== null ? `$${numeric}$` : solveInput.trim(),
+          deterministicCheck: numeric !== null ? { evaluated: numeric, verified: true } : null,
+        });
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : language === 'bn'
+            ? 'সমাধান করা সম্ভব হয়নি।'
+            : 'Solver failed.';
+        showToast(msg, 'error');
+      }
     } finally {
       setSolveLoading(false);
     }
   };
 
   const isBn = language === 'bn';
-  const welcomeBn =
-    'স্বাগতম! আমি আপনার ম্যাথমাইন্ড এআই গণিত শিক্ষক। যেকোনো ধারণা সহজভাবে বুঝতে (**আমাকে শেখান**), উত্তর না বলে সহায়ক ধাপ পেতে (**ইঙ্গিত দিন**), অথবা আপনার সমাধান যাচাই করতে (**আমার সমাধান দেখুন**) প্রশ্ন করুন।';
 
   return (
     <div className="space-y-6">

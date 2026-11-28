@@ -40,6 +40,20 @@ import {
   getLocalDateKey,
   StreakTransition,
 } from '../utils/streakUtils';
+import {
+  guestCreateNotification,
+  guestMarkNotificationRead,
+  guestSaveAssessment,
+  guestSaveOlympiadAttempt,
+  guestSaveQuizAttempt,
+  guestSaveRemedialPlan,
+  guestSaveWorksheetDoc,
+  guestUpdateAssessmentSummary,
+  guestUpdateUserPreferences,
+  guestUpsertStudentProfile,
+  isGuestUid,
+  readGuestWorkspace,
+} from './guestStorage';
 
 function safeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -51,6 +65,10 @@ export async function upsertStudentProfile(
   profile: Omit<StudentProfile, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
   isNew: boolean
 ): Promise<void> {
+  if (isGuestUid(uid)) {
+    guestUpsertStudentProfile(profile, isNew);
+    return;
+  }
   const path = `studentProfiles/${uid}`;
   try {
     if (isNew) {
@@ -78,6 +96,29 @@ export async function upsertStudentProfile(
   }
 }
 
+export async function updateStudentAssessmentSummary(
+  uid: string,
+  overallScore: number,
+  competencyCategory: StudentProfile['competencyCategory']
+): Promise<void> {
+  if (isGuestUid(uid)) {
+    guestUpdateAssessmentSummary(overallScore, competencyCategory);
+    return;
+  }
+  const path = `studentProfiles/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'studentProfiles', uid));
+    if (!snap.exists()) return;
+    await updateDoc(doc(db, 'studentProfiles', uid), {
+      overallScore: Math.max(0, Math.min(100, Math.round(overallScore))),
+      competencyCategory,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('Skipped updating student profile summary:', error);
+  }
+}
+
 export async function updateUserPreferences(
   uid: string,
   updates: Partial<
@@ -94,6 +135,10 @@ export async function updateUserPreferences(
     >
   >
 ): Promise<void> {
+  if (isGuestUid(uid)) {
+    guestUpdateUserPreferences(updates);
+    return;
+  }
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -131,6 +176,37 @@ export async function recordLearningActivity(params: {
     language = 'en',
   } = params;
   const userPath = `users/${uid}`;
+
+  if (isGuestUid(uid)) {
+    const ws = readGuestWorkspace();
+    const freshAccount = ws?.userAccount || fallbackAccount;
+    const next = computeNextStreakState(freshAccount);
+    const nextXp = Math.max(0, (freshAccount?.xp || 0) + Math.max(0, xpGain));
+    guestUpdateUserPreferences({
+      xp: nextXp,
+      streak: next.streak,
+      longestStreak: next.longestStreak,
+      lastActiveDate: next.lastActiveDate,
+      streakDates: next.streakDates.slice(-14),
+    });
+    const notifCopy = buildStreakNotificationCopy(next, activityLabel, language);
+    if (notifCopy) {
+      guestCreateNotification(safeId('notif'), {
+        title: notifCopy.title.slice(0, 160),
+        message: notifCopy.message.slice(0, 600),
+        category: 'streak',
+        read: false,
+      });
+    }
+    return {
+      streak: next.streak,
+      longestStreak: next.longestStreak,
+      transition: next.transition,
+      milestoneReached: next.milestoneReached,
+      notificationTitle: notifCopy?.title || null,
+      notificationMessage: notifCopy?.message || null,
+    };
+  }
 
   try {
     const userSnap = await getDoc(doc(db, 'users', uid));
@@ -271,6 +347,9 @@ export async function saveAssessmentRecord(
   existingId?: string
 ): Promise<string> {
   const id = existingId || safeId('asmt');
+  if (isGuestUid(uid)) {
+    return guestSaveAssessment(id, assessment, existingId);
+  }
   const path = `assessments/${id}`;
   try {
     if (existingId) {
@@ -293,6 +372,9 @@ export async function saveAssessmentRecord(
 }
 
 export async function listUserAssessments(uid: string): Promise<AssessmentRecord[]> {
+  if (isGuestUid(uid)) {
+    return readGuestWorkspace()?.assessments || [];
+  }
   const path = 'assessments';
   try {
     const q = query(
@@ -315,6 +397,9 @@ export async function saveRemedialPlan(
   existingId?: string
 ): Promise<string> {
   const id = existingId || safeId('rem');
+  if (isGuestUid(uid)) {
+    return guestSaveRemedialPlan(id, plan, existingId);
+  }
   const path = `remedialPlans/${id}`;
   try {
     if (existingId) {
@@ -344,6 +429,9 @@ export async function saveQuizAttempt(
   attempt: Omit<QuizAttempt, 'id' | 'userId' | 'createdAt'>
 ): Promise<string> {
   const id = safeId('quiz');
+  if (isGuestUid(uid)) {
+    return guestSaveQuizAttempt(id, attempt);
+  }
   const path = `quizAttempts/${id}`;
   try {
     await setDoc(doc(db, 'quizAttempts', id), {
@@ -363,6 +451,9 @@ export async function saveOlympiadAttempt(
   attempt: Omit<OlympiadAttempt, 'id' | 'userId' | 'createdAt'>
 ): Promise<string> {
   const id = safeId('oly');
+  if (isGuestUid(uid)) {
+    return guestSaveOlympiadAttempt(id, attempt);
+  }
   const path = `olympiadAttempts/${id}`;
   try {
     await setDoc(doc(db, 'olympiadAttempts', id), {
@@ -382,6 +473,9 @@ export async function saveWorksheetDoc(
   ws: Omit<WorksheetDoc, 'id' | 'ownerId' | 'createdAt'>
 ): Promise<string> {
   const id = safeId('ws');
+  if (isGuestUid(uid)) {
+    return guestSaveWorksheetDoc(id, ws);
+  }
   const path = `worksheets/${id}`;
   try {
     await setDoc(doc(db, 'worksheets', id), {
@@ -402,6 +496,9 @@ export async function saveTutorSession(
   existingId?: string
 ): Promise<string> {
   const id = existingId || safeId('tut');
+  if (isGuestUid(uid)) {
+    return id;
+  }
   const path = `tutorSessions/${id}`;
   try {
     if (existingId) {
@@ -501,6 +598,10 @@ export async function createNotification(
   item: Omit<NotificationItem, 'id' | 'userId' | 'createdAt'>
 ): Promise<void> {
   const id = safeId('notif');
+  if (isGuestUid(userId)) {
+    guestCreateNotification(id, item);
+    return;
+  }
   const path = `notifications/${id}`;
   try {
     await setDoc(doc(db, 'notifications', id), {
@@ -514,6 +615,9 @@ export async function createNotification(
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
+  if (guestMarkNotificationRead(id)) {
+    return;
+  }
   const path = `notifications/${id}`;
   try {
     await updateDoc(doc(db, 'notifications', id), { read: true });
@@ -585,6 +689,9 @@ export async function writeAuditLog(
   targetId?: string
 ): Promise<void> {
   const id = safeId('log');
+  if (isGuestUid(actorUid)) {
+    return;
+  }
   const path = `auditLogs/${id}`;
   try {
     await setDoc(doc(db, 'auditLogs', id), {

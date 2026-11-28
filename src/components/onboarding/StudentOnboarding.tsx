@@ -114,10 +114,20 @@ export const StudentOnboarding: React.FC<OnboardingProps> = ({ onComplete, isEdi
 
     setSaving(true);
     try {
+      const cleanedCode = studentCode
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40);
+      const safeStudentCode =
+        cleanedCode.length >= 3
+          ? cleanedCode
+          : `MM-${Math.floor(100000 + Math.random() * 900000)}`;
+
       await upsertStudentProfile(
         firebaseUser.uid,
         {
-          studentCode: studentCode.trim().replace(/[^a-zA-Z0-9_-]/g, '-'),
+          studentCode: safeStudentCode,
           name: name.trim().slice(0, 120),
           dob,
           age: computedAge,

@@ -11,9 +11,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BookOpen, Sparkles } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import {
+  AiBackendUnavailableError,
   GlossaryExplanation,
   requestGlossaryExplanation,
 } from '../services/aiService';
+import { MATH_GLOSSARY_TERMS } from '../data/mathGlossaryTerms';
 import { GlossaryDrawer } from '../components/glossary/GlossaryDrawer';
 
 export interface GlossaryHistoryItem {
@@ -168,13 +170,71 @@ export const GlossaryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
       } catch (err) {
         if (requestSeqRef.current !== seq) return;
-        const msg =
-          err instanceof Error
-            ? err.message
-            : language === 'bn'
-            ? 'ব্যাখ্যা লোড করা যায়নি।'
-            : 'Unable to load AI explanation.';
-        setError(msg);
+        if (err instanceof AiBackendUnavailableError) {
+          const lower = term.toLowerCase();
+          const entry =
+            MATH_GLOSSARY_TERMS.find(
+              (g) =>
+                g.termEn.toLowerCase() === lower ||
+                g.termBn === term ||
+                g.aliasesEn?.some((a) => a.toLowerCase() === lower) ||
+                g.aliasesBn?.some((b) => b === term)
+            ) ||
+            MATH_GLOSSARY_TERMS.find(
+              (g) =>
+                g.termEn.toLowerCase().includes(lower) ||
+                lower.includes(g.termEn.toLowerCase()) ||
+                g.termBn.includes(term)
+            );
+          const isBn = language === 'bn';
+          const fallbackExp: GlossaryExplanation = {
+            term: entry ? (isBn ? entry.termBn : entry.termEn) : term,
+            termAlt: entry ? (isBn ? entry.termEn : entry.termBn) : isBn ? term : 'গাণিতিক ধারণা',
+            domain: entry ? (isBn ? entry.domainBn : entry.domainEn) : isBn ? 'গণিত পরিভাষা' : 'Mathematics',
+            levelTag: entry?.gradeBand || grade,
+            definition: entry
+              ? isBn
+                ? `${entry.termBn} (${entry.termEn}) হলো ${entry.domainBn} অধ্যায়ের একটি গুরুত্বপূর্ণ ধারণা (${entry.gradeBand})।`
+                : `${entry.termEn} (${entry.termBn}) is a foundational concept in ${entry.domainEn} (${entry.gradeBand}).`
+              : isBn
+              ? `${term} গণিতের একটি গুরুত্বপূর্ণ পরিভাষা যা সংখ্যা বা গাণিতিক সম্পর্ক বোঝাতে ব্যবহৃত হয়।`
+              : `${term} is a mathematical term describing a quantity, property, or operation.`,
+            contextConnection: cleanContext
+              ? isBn
+                ? `বর্তমান সমস্যাটিতে "${term}" ধারণাটি ধাপগুলো বুঝে সঠিক উত্তর নির্ণয়ে সাহায্য করে।`
+                : `In this context ("${cleanContext.slice(0, 90)}..."), ${term} guides how the given information connects.`
+              : isBn
+              ? `${grade} পর্যায়ের গণিত সমস্যায় এটি নিয়মিত ব্যবহৃত হয়।`
+              : `Regularly applied across ${grade} textbook exercises.`,
+            formulaOrRule: isBn ? 'মূল নিয়ম বা সূত্র যাচাই করে ধাপে ধাপে সমাধান করুন।' : 'Check units and apply the defining formula step-by-step.',
+            everydayExample: isBn
+              ? 'দৈনন্দিন কেনাকাটা, মাপজোখ ও সময় হিসাবের বাস্তব উদাহরণ।'
+              : 'Measuring, budgeting, and comparing everyday quantities.',
+            workedExample: isBn
+              ? 'ছোট পূর্ণসংখ্যা বসিয়ে নিয়মটি আগে পরীক্ষা করে নিন।'
+              : 'Test the rule with small numbers first to verify how it works.',
+            commonMistake: isBn
+              ? 'প্রশ্নের শর্ত ও একক মনোযোগ দিয়ে না পড়া।'
+              : 'Forgetting to match units or check every condition in the question.',
+            relatedTerms: entry
+              ? MATH_GLOSSARY_TERMS.filter((g) => g.domainId === entry.domainId && g.id !== entry.id)
+                  .slice(0, 3)
+                  .map((g) => (isBn ? g.termBn : g.termEn))
+              : isBn
+              ? ['ভগ্নাংশ', 'সমীকরণ', 'অনুপাত']
+              : ['Fraction', 'Equation', 'Ratio'],
+          };
+          cacheRef.current.set(cacheKey, fallbackExp);
+          setExplanation(fallbackExp);
+        } else {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : language === 'bn'
+              ? 'ব্যাখ্যা লোড করা যায়নি।'
+              : 'Unable to load AI explanation.';
+          setError(msg);
+        }
       } finally {
         if (requestSeqRef.current === seq) {
           setLoading(false);

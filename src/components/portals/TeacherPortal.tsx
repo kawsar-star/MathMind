@@ -143,14 +143,38 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ initialSection = '
         language,
       });
       setTeacherInsights(res);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : language === 'bn'
-          ? 'শ্রেণি বিশ্লেষণ তৈরি করা যায়নি।'
-          : 'Failed to generate insights.';
-      showToast(msg, 'error');
+    } catch {
+      const sorted = [...SAMPLE_CLASSROOM_COHORT.domainAverages].sort(
+        (a, b) => a.avgScore - b.avgScore
+      );
+      const weakest = sorted[0];
+      const needHelp = SAMPLE_CLASSROOM_COHORT.students.filter((s) => s.overallScore < 65);
+      const nCount = SAMPLE_CLASSROOM_COHORT.students.length;
+      const isBnMode = language === 'bn';
+      setTeacherInsights({
+        headlineInsight: isBnMode
+          ? `${SAMPLE_CLASSROOM_COHORT.className} শ্রেণিতে ${getDomainLabel(weakest.domain, 'bn')} অধ্যায়ে গড় স্কোর ${toBnNum(weakest.avgScore, 'bn')}% এবং ${toBnNum(needHelp.length, 'bn')} জন শিক্ষার্থীর নিবিড় সহায়তা প্রয়োজন।`
+          : `${SAMPLE_CLASSROOM_COHORT.className}: ${weakest.domain} has the lowest average (${weakest.avgScore}%), with ${needHelp.length} student(s) below 65%.`,
+        sampleSizeNote: isBnMode
+          ? `সতর্কতা: ছোট নমুনা (n = ${toBnNum(nCount, 'bn')} < ১০) — শিক্ষার্থীর খাতাও যাচাই করুন।`
+          : `Small sample note (n = ${nCount} < 10): Use alongside individual student work.`,
+        conceptsToReteach: sorted.slice(0, 3).map((d) =>
+          isBnMode
+            ? `${getDomainLabel(d.domain, 'bn')} (গড় ${toBnNum(d.avgScore, 'bn')}%)`
+            : `${d.domain} (Class Avg ${d.avgScore}%)`
+        ),
+        recommendedActivities: [
+          isBnMode
+            ? `${getDomainLabel(weakest.domain, 'bn')} অধ্যায়ে গণিত ল্যাব ও সহজ ওয়ার্কশিট অনুশীলন`
+            : `Run Math Lab visual demo and Easy worksheet for ${weakest.domain}`,
+        ],
+        groupingStrategy: isBnMode
+          ? `${toBnNum(needHelp.length, 'bn')} জন শিক্ষার্থীকে ছোট রিমেডিয়াল দলে নিয়ে ধাপে ধাপে অনুশীলন করান।`
+          : `Group the ${needHelp.length} learner(s) below 65% for targeted guided re-teaching.`,
+        enrichmentAdvice: isBnMode
+          ? 'শীর্ষ শিক্ষার্থীদের অলিম্পিয়াড এরিনা চ্যালেঞ্জে যুক্ত করুন।'
+          : 'Assign Olympiad Arena challenges to advanced learners.',
+      });
     } finally {
       setInsightsLoading(false);
     }
@@ -158,22 +182,35 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ initialSection = '
 
   const handleSaveQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !qPrompt.trim() || !qAnswer.trim()) return;
+    if (!firebaseUser || qPrompt.trim().length < 2 || !qAnswer.trim()) {
+      showToast(
+        language === 'bn'
+          ? 'প্রশ্ন (কমপক্ষে ২ অক্ষর) এবং সঠিক উত্তর পূরণ করুন।'
+          : 'Please enter a valid question prompt and answer.',
+        'info'
+      );
+      return;
+    }
+    const safeSubskill = (qSubskill.trim() || 'Core Skills').slice(0, 100);
+    const paddedSubskill = safeSubskill.length >= 2 ? safeSubskill : 'Core Skills';
+    const rawExplanation = qExplanation.trim() || 'Step-by-step verified teacher solution.';
+    const safeExplanation = (rawExplanation.length >= 2 ? rawExplanation : `${rawExplanation}.`).slice(0, 2000);
+
     setSavingQ(true);
     try {
       await saveQuestionToBank(firebaseUser.uid, {
-        domain: qDomain,
-        subskill: qSubskill,
+        domain: qDomain.slice(0, 80),
+        subskill: paddedSubskill,
         ageBand: '11–12 years',
-        grade: qGrade,
+        grade: qGrade.slice(0, 40),
         curriculum: DEFAULT_CURRICULA[0],
-        learningObjective: `${qDomain}: ${qSubskill}`,
+        learningObjective: `${qDomain}: ${paddedSubskill}`.slice(0, 300),
         difficulty: qDifficulty,
         type: 'numerical',
-        prompt: qPrompt.trim(),
-        ...(qPromptBn.trim() ? { promptBn: qPromptBn.trim() } : {}),
-        correctAnswer: qAnswer.trim(),
-        explanation: qExplanation.trim() || 'Step-by-step verified teacher solution.',
+        prompt: qPrompt.trim().slice(0, 2000),
+        ...(qPromptBn.trim() ? { promptBn: qPromptBn.trim().slice(0, 2000) } : {}),
+        correctAnswer: qAnswer.trim().slice(0, 300),
+        explanation: safeExplanation,
         source: 'teacher_authored',
         validationStatus: 'pending_review',
       });
@@ -209,20 +246,22 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ initialSection = '
     let imported = 0;
     for (const line of lines.slice(1, 15)) {
       const cols = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-      if (cols.length >= 6 && cols[4] && cols[5]) {
+      if (cols.length >= 6 && cols[4].length >= 2 && cols[5].length >= 1) {
+        const sub = (cols[1] && cols[1].length >= 2 ? cols[1] : 'Core Skills').slice(0, 100);
+        const exp = (cols[6] && cols[6].length >= 2 ? cols[6] : 'Imported solution.').slice(0, 2000);
         try {
           await saveQuestionToBank(firebaseUser.uid, {
-            domain: cols[0] || 'Number Operations',
-            subskill: cols[1] || 'Core Skills',
+            domain: (cols[0] && cols[0].length >= 2 ? cols[0] : 'Number Operations').slice(0, 80),
+            subskill: sub,
             ageBand: '11–12 years',
-            grade: cols[2] || 'Grade 6',
+            grade: (cols[2] || 'Grade 6').slice(0, 40),
             curriculum: DEFAULT_CURRICULA[0],
-            learningObjective: cols[1] || 'Imported objective',
+            learningObjective: sub.slice(0, 300),
             difficulty: Math.min(5, Math.max(1, Number(cols[3]) || 2)) as any,
             type: 'numerical',
-            prompt: cols[4],
-            correctAnswer: cols[5],
-            explanation: cols[6] || 'Imported solution.',
+            prompt: cols[4].slice(0, 2000),
+            correctAnswer: cols[5].slice(0, 300),
+            explanation: exp,
             source: 'teacher_authored',
             validationStatus: 'pending_review',
           });
@@ -515,7 +554,32 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({ initialSection = '
                     </div>
                   </div>
                   <button
-                    onClick={() => deleteClassRoom(cls.id)}
+                    onClick={async () => {
+                      try {
+                        await deleteClassRoom(cls.id);
+                        if (firebaseUser) {
+                          await writeAuditLog(
+                            firebaseUser.uid,
+                            'DELETE_CLASS',
+                            'class',
+                            `Deleted class ${cls.name}`,
+                            cls.id
+                          );
+                        }
+                        showToast(
+                          isBn ? 'শ্রেণি মুছে ফেলা হয়েছে।' : 'Classroom deleted.',
+                          'success'
+                        );
+                      } catch (err) {
+                        const msg =
+                          err instanceof Error
+                            ? err.message
+                            : isBn
+                            ? 'শ্রেণি মুছে ফেলা যায়নি।'
+                            : 'Failed to delete class.';
+                        showToast(msg, 'error');
+                      }
+                    }}
                     aria-label={isBn ? 'শ্রেণি মুছুন' : 'Delete class'}
                     className="p-2 rounded-lg text-slate-400 hover:text-rose-500"
                   >
