@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Award,
   CheckCircle2,
   Clock,
+  Globe2,
   GraduationCap,
   HelpCircle,
   Layers,
@@ -14,12 +15,27 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { OLYMPIAD_PROBLEM_BANK } from '../../data/domainsAndCurriculum';
-import { OlympiadProblem } from '../../types/mathmind';
+import {
+  OlympiadAttempt,
+  OlympiadLeaderboardEntry,
+  OlympiadProblem,
+} from '../../types/mathmind';
 import { requestOlympiadCoach } from '../../services/aiService';
-import { recordLearningActivity, saveOlympiadAttempt } from '../../services/firestoreService';
+import {
+  recordLearningActivity,
+  saveOlympiadAttempt,
+  subscribeGlobalOlympiadLeaderboard,
+  upsertOlympiadLeaderboardEntry,
+} from '../../services/firestoreService';
+import { isGuestUid } from '../../services/guestStorage';
 import { checkAnswerDeterministic, parseGradeLevel } from '../../utils/mathUtils';
 import { MathRenderer } from '../common/MathRenderer';
 import { useToast } from '../common/ToastContext';
+import {
+  GlobalRankLeaderboard,
+  RankDeltaInfo,
+  UserOlympiadStats,
+} from './GlobalRankLeaderboard';
 
 const OLYMPIAD_EMBLEM = '/src/assets/images/olympiad_emblem_polyhedron_1795441765759.jpg';
 
@@ -209,6 +225,38 @@ function fisherYatesShuffle<T>(arr: T[]): T[] {
 
 const DECK_PAGE_SIZE = 24;
 
+function computeOlympiadStats(
+  attempts: Pick<
+    OlympiadAttempt,
+    'problemId' | 'category' | 'isCorrect' | 'reasoningScore' | 'xpEarned'
+  >[],
+  streak: number
+): UserOlympiadStats {
+  const solvedSet = new Set(attempts.filter((a) => a.isCorrect).map((a) => a.problemId));
+  const totalAttempts = attempts.length;
+  const bestReasoningScore = attempts.reduce(
+    (max, a) => Math.max(max, a.reasoningScore || 0),
+    0
+  );
+  const avgReasoningScore =
+    totalAttempts > 0
+      ? Math.round(
+          attempts.reduce((sum, a) => sum + (a.reasoningScore || 0), 0) / totalAttempts
+        )
+      : 0;
+  const totalOlympiadXp = attempts.reduce((sum, a) => sum + Math.max(0, a.xpEarned || 0), 0);
+  const lastCategory = attempts[0]?.category;
+  return {
+    solvedCount: solvedSet.size,
+    totalAttempts,
+    bestReasoningScore,
+    avgReasoningScore,
+    totalOlympiadXp,
+    streak: Math.max(0, streak),
+    lastCategory,
+  };
+}
+
 export const OlympiadArena: React.FC = () => {
   const { firebaseUser, userAccount, studentProfile, olympiadAttempts, language } = useAuth();
   const { showToast } = useToast();
@@ -227,10 +275,40 @@ export const OlympiadArena: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(DECK_PAGE_SIZE);
 
   const [problems, setProblems] = useState<OlympiadProblem[]>(OLYMPIAD_PROBLEM_BANK);
+  const [arenaTab, setArenaTab] = useState<'arena' | 'leaderboard'>('arena');
+  const [leaderboardEntries, setLeaderboardEntries] = useState<OlympiadLeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [recentDeltas, setRecentDeltas] = useState<Record<string, RankDeltaInfo>>({});
+  const [syncingLeaderboard, setSyncingLeaderboard] = useState(false);
+  const prevSnapshotRef = useRef<Map<string, { rank: number; xp: number }>>(new Map());
+  const autoSyncedKeyRef = useRef<string>('');
+
+  const isGuestUser = !firebaseUser || isGuestUid(firebaseUser.uid);
+  const canUseLiveLeaderboard = Boolean(
+    firebaseUser && !isGuestUid(firebaseUser.uid) && firebaseUser.emailVerified
+  );
 
   const solvedProblemIds = useMemo(
     () => new Set(olympiadAttempts.filter((a) => a.isCorrect).map((a) => a.problemId)),
     [olympiadAttempts]
+  );
+
+  const userOlympiadStats = useMemo(
+    () => computeOlympiadStats(olympiadAttempts, userAccount?.streak || 0),
+    [olympiadAttempts, userAccount?.streak]
+  );
+
+  const scholarDisplayName = useMemo(
+    () =>
+      (studentProfile?.name || userAccount?.displayName || firebaseUser?.displayName || '').trim() ||
+      (language === 'bn' ? 'ম্যাথমাইন্ড স্কলার' : 'MathMind Scholar'),
+    [studentProfile?.name, userAccount?.displayName, firebaseUser?.displayName, language]
+  );
+
+  const scholarGrade = useMemo(
+    () => (studentProfile?.grade || '').trim() || studentDivision.shortEn,
+    [studentProfile?.grade, studentDivision.shortEn]
   );
 
   const activeDivisionMeta: DivisionMeta | null = useMemo(() => {
@@ -310,6 +388,142 @@ export const OlympiadArena: React.FC = () => {
     const tmr = setInterval(() => setSecondsElapsed((s) => s + 1), 1000);
     return () => clearInterval(tmr);
   }, [timedMode]);
+
+  // Real-time Firestore listener for Global Rank Leaderboard
+  useEffect(() => {
+    if (!canUseLiveLeaderboard) {
+      setLeaderboardEntries([]);
+      setLeaderboardLoading(false);
+      setLeaderboardError(null);
+      return;
+    }
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    const unsub = subscribeGlobalOlympiadLeaderboard(
+      60,
+      (rows) => {
+        const prevMap = prevSnapshotRef.current;
+        const nextDeltas: Record<string, RankDeltaInfo> = {};
+        const nextMap = new Map<string, { rank: number; xp: number }>();
+
+        rows.forEach((row, index) => {
+          const newRank = index + 1;
+          nextMap.set(row.userId, { rank: newRank, xp: row.totalOlympiadXp });
+          const prev = prevMap.get(row.userId);
+          if (prev) {
+            const rankChange = prev.rank - newRank;
+            const xpGain = row.totalOlympiadXp - prev.xp;
+            if (rankChange > 0 || xpGain > 0) {
+              nextDeltas[row.userId] = {
+                rankChange: Math.max(0, rankChange),
+                xpGain: Math.max(0, xpGain),
+                timestamp: Date.now(),
+              };
+            }
+          }
+        });
+
+        prevSnapshotRef.current = nextMap;
+        if (Object.keys(nextDeltas).length > 0) {
+          setRecentDeltas((prev) => ({ ...prev, ...nextDeltas }));
+        }
+        setLeaderboardEntries(rows);
+        setLeaderboardLoading(false);
+        setLeaderboardError(null);
+      },
+      () => {
+        setLeaderboardLoading(false);
+        setLeaderboardError('sync_error');
+      }
+    );
+    return () => unsub();
+  }, [canUseLiveLeaderboard]);
+
+  // Fade out live rank/XP delta pills after 5s
+  useEffect(() => {
+    if (Object.keys(recentDeltas).length === 0) return;
+    const timer = setTimeout(() => {
+      const cutoff = Date.now() - 4800;
+      setRecentDeltas((prev) => {
+        const next: Record<string, RankDeltaInfo> = {};
+        for (const [uid, info] of Object.entries(prev)) {
+          if (info.timestamp > cutoff) next[uid] = info;
+        }
+        return next;
+      });
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [recentDeltas]);
+
+  const syncLeaderboardEntry = useCallback(
+    async (statsOverride?: UserOlympiadStats) => {
+      if (!firebaseUser || !canUseLiveLeaderboard) return;
+      const stats = statsOverride || userOlympiadStats;
+      if (stats.totalAttempts <= 0) return;
+      await upsertOlympiadLeaderboardEntry(firebaseUser.uid, {
+        displayName: scholarDisplayName,
+        grade: scholarGrade,
+        division: studentDivision.key,
+        solvedCount: stats.solvedCount,
+        totalAttempts: stats.totalAttempts,
+        bestReasoningScore: stats.bestReasoningScore,
+        avgReasoningScore: stats.avgReasoningScore,
+        totalOlympiadXp: stats.totalOlympiadXp,
+        streak: stats.streak,
+        lastCategory: stats.lastCategory,
+      });
+    },
+    [
+      firebaseUser,
+      canUseLiveLeaderboard,
+      userOlympiadStats,
+      scholarDisplayName,
+      scholarGrade,
+      studentDivision.key,
+    ]
+  );
+
+  // Auto-sync verified user's existing Olympiad progress once per metric change
+  useEffect(() => {
+    if (!canUseLiveLeaderboard || !firebaseUser) return;
+    if (userOlympiadStats.totalAttempts <= 0) return;
+    const syncKey = `${firebaseUser.uid}|${userOlympiadStats.totalAttempts}|${userOlympiadStats.totalOlympiadXp}|${userOlympiadStats.bestReasoningScore}|${scholarDisplayName}|${studentDivision.key}`;
+    if (autoSyncedKeyRef.current === syncKey) return;
+    autoSyncedKeyRef.current = syncKey;
+    syncLeaderboardEntry(userOlympiadStats).catch((err) =>
+      console.warn('Leaderboard auto-sync skipped:', err)
+    );
+  }, [
+    canUseLiveLeaderboard,
+    firebaseUser,
+    userOlympiadStats,
+    scholarDisplayName,
+    studentDivision.key,
+    syncLeaderboardEntry,
+  ]);
+
+  const handleManualLeaderboardSync = async () => {
+    if (!canUseLiveLeaderboard) return;
+    setSyncingLeaderboard(true);
+    try {
+      await syncLeaderboardEntry(userOlympiadStats);
+      showToast(
+        language === 'bn'
+          ? 'আপনার অলিম্পিয়াড স্কোর গ্লোবাল র‍্যাংকে সিঙ্ক হয়েছে!'
+          : 'Your Olympiad standing is synced to Global Rank!',
+        'success'
+      );
+    } catch {
+      showToast(
+        language === 'bn'
+          ? 'গ্লোবাল র‍্যাংক সিঙ্ক করা যায়নি। একটু পরে আবার চেষ্টা করুন।'
+          : 'Could not sync Global Rank right now. Please try again.',
+        'error'
+      );
+    } finally {
+      setSyncingLeaderboard(false);
+    }
+  };
 
   const handleShuffleDeck = () => {
     setShuffleNonce((n) => n + 1);
@@ -463,6 +677,26 @@ export const OlympiadArena: React.FC = () => {
               : `Olympiad: ${selectedProblem.category}`,
           language,
         });
+
+        if (canUseLiveLeaderboard) {
+          const updatedStats = computeOlympiadStats(
+            [
+              {
+                problemId: selectedProblem.id,
+                category: selectedProblem.category,
+                isCorrect: deterministicCorrect,
+                reasoningScore,
+                xpEarned,
+              },
+              ...olympiadAttempts,
+            ],
+            streakRes.streak
+          );
+          await syncLeaderboardEntry(updatedStats).catch((syncErr) =>
+            console.warn('Leaderboard post-submit sync skipped:', syncErr)
+          );
+        }
+
         showToast(
           deterministicCorrect
             ? language === 'bn'
@@ -560,6 +794,12 @@ export const OlympiadArena: React.FC = () => {
   const visibleDeck = shuffledFilteredProblems.slice(0, visibleCount);
   const remainingDeck = Math.max(0, shuffledFilteredProblems.length - visibleDeck.length);
 
+  const userGlobalRank = useMemo(() => {
+    if (!canUseLiveLeaderboard || !firebaseUser) return null;
+    const idx = leaderboardEntries.findIndex((e) => e.userId === firebaseUser.uid);
+    return idx >= 0 ? idx + 1 : null;
+  }, [canUseLiveLeaderboard, firebaseUser, leaderboardEntries]);
+
   return (
     <div className="space-y-6">
       {/* Arena Banner */}
@@ -610,13 +850,34 @@ export const OlympiadArena: React.FC = () => {
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
               {language === 'bn'
-                ? `${toBnNum(problems.length)}টি বাছাইকৃত গুরুত্বপূর্ণ অলিম্পিয়াড সমস্যা · র‍্যান্ডম ডেক, ধাপে ধাপে ইঙ্গিত ও যুক্তি মূল্যায়ন।`
-                : `${problems.length.toLocaleString()} curated competition problems · auto-randomized by grade and age with progressive hints & proof grading.`}
+                ? `${toBnNum(problems.length)}টি বাছাইকৃত গুরুত্বপূর্ণ অলিম্পিয়াড সমস্যা · র‍্যান্ডম ডেক, ধাপে ধাপে ইঙ্গিত ও লাইভ গ্লোবাল র‍্যাংক।`
+                : `${problems.length.toLocaleString()} curated competition problems · auto-randomized by grade & age with live Global Rank standings.`}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-4 shrink-0 font-mono">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-3.5 shrink-0 font-mono">
+          <button
+            type="button"
+            onClick={() => setArenaTab('leaderboard')}
+            className="px-3.5 py-2 rounded-xl bg-cyan-500/12 hover:bg-cyan-500/20 border border-cyan-500/40 text-right transition-colors"
+          >
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center justify-end gap-1">
+              {canUseLiveLeaderboard && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${
+                    prefersReducedMotion ? '' : 'animate-pulse'
+                  }`}
+                />
+              )}
+              {language === 'bn' ? 'গ্লোবাল র‍্যাংক' : 'Global Rank'}
+            </div>
+            <div className="text-xl font-bold tabular-nums text-cyan-600 dark:text-cyan-400">
+              {userGlobalRank
+                ? `#${language === 'bn' ? toBnNum(userGlobalRank) : userGlobalRank}`
+                : '—'}
+            </div>
+          </button>
           <div className="px-3.5 py-2 rounded-xl bg-indigo-500/12 border border-indigo-500/30 text-right">
             <div className="text-[11px] text-slate-600 dark:text-slate-300">
               {language === 'bn' ? 'সক্রিয় ডেক' : 'Active Deck'}
@@ -645,6 +906,86 @@ export const OlympiadArena: React.FC = () => {
           </div>
         </div>
       </motion.div>
+
+      {/* Primary View Mode Switcher: Problem Studio vs Live Global Rank */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1.5 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 glass-panel-3d">
+          <button
+            type="button"
+            onClick={() => setArenaTab('arena')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              arenaTab === 'arena'
+                ? 'bg-cyan-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            {language === 'bn' ? 'অলিম্পিয়াড স্টুডিও' : 'Olympiad Studio'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setArenaTab('leaderboard')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              arenaTab === 'leaderboard'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Globe2 className="w-3.5 h-3.5" />
+            <span>{language === 'bn' ? 'গ্লোবাল র‍্যাংক' : 'Global Rank'}</span>
+            {canUseLiveLeaderboard && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold tabular-nums ${
+                  arenaTab === 'leaderboard'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    arenaTab === 'leaderboard' ? 'bg-emerald-200' : 'bg-emerald-500'
+                  } ${prefersReducedMotion ? '' : 'animate-pulse'}`}
+                />
+                {language === 'bn'
+                  ? toBnNum(leaderboardEntries.length)
+                  : leaderboardEntries.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {arenaTab === 'arena'
+            ? language === 'bn'
+              ? 'সমাধান জমা দেওয়ার সাথে সাথেই গ্লোবাল র‍্যাংকে আপনার স্কোর যুক্ত হবে'
+              : 'Every verified submission automatically updates your Global Rank'
+            : language === 'bn'
+            ? 'সারা বিশ্বের শিক্ষার্থীদের রিয়েল-টাইম অলিম্পিয়াড পারফরম্যান্স'
+            : 'Real-time multi-student Olympiad standings synced via Firestore'}
+        </div>
+      </div>
+
+      {arenaTab === 'leaderboard' ? (
+        <GlobalRankLeaderboard
+          language={language}
+          entries={leaderboardEntries}
+          loading={leaderboardLoading}
+          errorMessage={leaderboardError}
+          recentDeltas={recentDeltas}
+          currentUserId={firebaseUser?.uid}
+          isGuest={isGuestUser}
+          emailVerified={Boolean(firebaseUser?.emailVerified)}
+          userDisplayName={scholarDisplayName}
+          userGrade={scholarGrade}
+          userDivision={studentDivision.key}
+          userDivisionLabel={language === 'bn' ? studentDivision.labelBn : studentDivision.labelEn}
+          userStats={userOlympiadStats}
+          onSwitchToArena={() => setArenaTab('arena')}
+          onSyncNow={handleManualLeaderboardSync}
+          syncing={syncingLeaderboard}
+        />
+      ) : (
+        <>
 
       {/* Dynamic Grade & Age Division Switcher */}
       <div className="rounded-2xl border glass-panel-3d p-4 space-y-3">
@@ -1107,6 +1448,29 @@ export const OlympiadArena: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Live Compact Global Rank Strip inside Arena Studio */}
+      <GlobalRankLeaderboard
+        language={language}
+        entries={leaderboardEntries}
+        loading={leaderboardLoading}
+        errorMessage={leaderboardError}
+        recentDeltas={recentDeltas}
+        currentUserId={firebaseUser?.uid}
+        isGuest={isGuestUser}
+        emailVerified={Boolean(firebaseUser?.emailVerified)}
+        userDisplayName={scholarDisplayName}
+        userGrade={scholarGrade}
+        userDivision={studentDivision.key}
+        userDivisionLabel={language === 'bn' ? studentDivision.labelBn : studentDivision.labelEn}
+        userStats={userOlympiadStats}
+        compact
+        onExpandFull={() => setArenaTab('leaderboard')}
+        onSyncNow={handleManualLeaderboardSync}
+        syncing={syncingLeaderboard}
+      />
+        </>
+      )}
     </div>
   );
 };

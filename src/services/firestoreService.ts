@@ -10,6 +10,8 @@ import {
   where,
   limit,
   deleteDoc,
+  onSnapshot,
+  orderBy,
 } from 'firebase/firestore';
 import {
   db,
@@ -25,6 +27,8 @@ import {
   MathQuestion,
   NotificationItem,
   OlympiadAttempt,
+  OlympiadDivisionCode,
+  OlympiadLeaderboardEntry,
   QuizAttempt,
   RemedialPlan,
   StudentProfile,
@@ -465,6 +469,98 @@ export async function saveOlympiadAttempt(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+}
+
+const VALID_OLYMPIAD_DIVISIONS: OlympiadDivisionCode[] = ['g0_2', 'g3_5', 'g6_8', 'g9_10', 'g11_12'];
+
+// --- Olympiad Global Rank Leaderboard (Public Non-PII) ---
+export async function upsertOlympiadLeaderboardEntry(
+  uid: string,
+  entry: Omit<OlympiadLeaderboardEntry, 'userId' | 'updatedAt'>
+): Promise<void> {
+  if (!uid || isGuestUid(uid)) {
+    return;
+  }
+  const safeSolved = Math.max(0, Math.min(10000, Math.round(entry.solvedCount || 0)));
+  const safeAttempts = Math.max(safeSolved, Math.min(100000, Math.round(entry.totalAttempts || 0)));
+  const safeDivision: OlympiadDivisionCode = VALID_OLYMPIAD_DIVISIONS.includes(entry.division)
+    ? entry.division
+    : 'g6_8';
+  const safeCategory = (entry.lastCategory || '').trim().slice(0, 80);
+
+  const payload = {
+    displayName: (entry.displayName || '').trim().slice(0, 80) || 'MathMind Scholar',
+    grade: (entry.grade || '').trim().slice(0, 40) || 'General',
+    division: safeDivision,
+    solvedCount: safeSolved,
+    totalAttempts: safeAttempts,
+    bestReasoningScore: Math.max(0, Math.min(100, Math.round(entry.bestReasoningScore || 0))),
+    avgReasoningScore: Math.max(0, Math.min(100, Math.round(entry.avgReasoningScore || 0))),
+    totalOlympiadXp: Math.max(0, Math.min(10000000, Math.round(entry.totalOlympiadXp || 0))),
+    streak: Math.max(0, Math.min(10000, Math.round(entry.streak || 0))),
+    ...(safeCategory ? { lastCategory: safeCategory } : {}),
+  };
+
+  const path = `olympiadLeaderboard/${uid}`;
+  const docRef = doc(db, 'olympiadLeaderboard', uid);
+  try {
+    const existing = await getDoc(docRef);
+    if (existing.exists()) {
+      await updateDoc(docRef, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        userId: uid,
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeGlobalOlympiadLeaderboard(
+  maxLimit: number,
+  onData: (entries: OlympiadLeaderboardEntry[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeLimit = Math.max(5, Math.min(100, Math.round(maxLimit)));
+  const q = query(
+    collection(db, 'olympiadLeaderboard'),
+    where('totalOlympiadXp', '>=', 0),
+    orderBy('totalOlympiadXp', 'desc'),
+    limit(safeLimit)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => ({
+          ...(d.data() as OlympiadLeaderboardEntry),
+          userId: d.id,
+        }))
+        .sort((a, b) => {
+          if ((b.totalOlympiadXp || 0) !== (a.totalOlympiadXp || 0)) {
+            return (b.totalOlympiadXp || 0) - (a.totalOlympiadXp || 0);
+          }
+          if ((b.solvedCount || 0) !== (a.solvedCount || 0)) {
+            return (b.solvedCount || 0) - (a.solvedCount || 0);
+          }
+          return (b.bestReasoningScore || 0) - (a.bestReasoningScore || 0);
+        });
+      onData(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'olympiadLeaderboard');
+      } catch (formattedError) {
+        onError?.(formattedError);
+      }
+    }
+  );
 }
 
 // --- Worksheets ---

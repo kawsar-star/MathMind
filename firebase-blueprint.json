@@ -293,6 +293,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "action", "targetType", "details", "createdAt"]
+    },
+    "OlympiadLeaderboardEntry": {
+      "title": "OlympiadLeaderboardEntry",
+      "description": "Public non-PII Olympiad competition standing for real-time Global Rank leaderboard.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "division": { "type": "string", "enum": ["g0_2", "g3_5", "g6_8", "g9_10", "g11_12"] },
+        "solvedCount": { "type": "number" },
+        "totalAttempts": { "type": "number" },
+        "bestReasoningScore": { "type": "number" },
+        "avgReasoningScore": { "type": "number" },
+        "totalOlympiadXp": { "type": "number" },
+        "streak": { "type": "number" },
+        "lastCategory": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "grade", "division", "solvedCount", "totalAttempts", "bestReasoningScore", "avgReasoningScore", "totalOlympiadXp", "streak", "updatedAt"]
     }
   },
   "firestore": {
@@ -359,6 +379,10 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable security and academic audit log."
+    },
+    "/olympiadLeaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/OlympiadLeaderboardEntry" },
+      "description": "Public non-PII Olympiad standings for real-time Global Rank competition."
     }
   }
 }

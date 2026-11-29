@@ -298,6 +298,23 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidOlympiadLeaderboardEntry(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'grade', 'division', 'solvedCount', 'totalAttempts', 'bestReasoningScore', 'avgReasoningScore', 'totalOlympiadXp', 'streak', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'grade', 'division', 'solvedCount', 'totalAttempts', 'bestReasoningScore', 'avgReasoningScore', 'totalOlympiadXp', 'streak', 'lastCategory', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40
+        && data.division in ['g0_2', 'g3_5', 'g6_8', 'g9_10', 'g11_12']
+        && data.solvedCount is number && data.solvedCount >= 0 && data.solvedCount <= 10000
+        && data.totalAttempts is number && data.totalAttempts >= 0 && data.totalAttempts <= 100000 && data.totalAttempts >= data.solvedCount
+        && data.bestReasoningScore is number && data.bestReasoningScore >= 0 && data.bestReasoningScore <= 100
+        && data.avgReasoningScore is number && data.avgReasoningScore >= 0 && data.avgReasoningScore <= 100
+        && data.totalOlympiadXp is number && data.totalOlympiadXp >= 0 && data.totalOlympiadXp <= 10000000
+        && data.streak is number && data.streak >= 0 && data.streak <= 10000
+        && (!('lastCategory' in data) || (data.lastCategory is string && data.lastCategory.size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Connection check doc
@@ -633,6 +650,29 @@ service cloud.firestore {
         && incoming().actorUid == request.auth.uid
         && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Public (Non-PII) Olympiad Global Leaderboard
+    match /olympiadLeaderboard/{userId} {
+      allow get: if isValidId(userId) && isVerified();
+      allow list: if isVerified() && resource.data.totalOlympiadXp >= 0;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidOlympiadLeaderboardEntry(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidOlympiadLeaderboardEntry(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'grade', 'division', 'solvedCount', 'totalAttempts', 'bestReasoningScore', 'avgReasoningScore', 'totalOlympiadXp', 'streak', 'lastCategory', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
     }
   }
 }

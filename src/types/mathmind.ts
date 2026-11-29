@@ -447,3 +447,20 @@ export interface AuditLog {
   details: string;
   createdAt?: unknown;
 }
+
+export type OlympiadDivisionCode = 'g0_2' | 'g3_5' | 'g6_8' | 'g9_10' | 'g11_12';
+
+export interface OlympiadLeaderboardEntry {
+  userId: string;
+  displayName: string;
+  grade: string;
+  division: OlympiadDivisionCode;
+  solvedCount: number;
+  totalAttempts: number;
+  bestReasoningScore: number;
+  avgReasoningScore: number;
+  totalOlympiadXp: number;
+  streak: number;
+  lastCategory?: string;
+  updatedAt?: unknown;
+}
