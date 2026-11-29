@@ -20,9 +20,8 @@ import { useAuth } from '../../context/AuthContext';
 import { firebaseRuntimeInfo } from '../../firebase/config';
 import { t } from '../../i18n/translations';
 import { AmbientGlassBackdrop, GlassSurface3D } from '../common/GlassSurface3D';
+import { HeroMathGraphicsSlider } from '../common/HeroMathGraphicsSlider';
 import { useToast } from '../common/ToastContext';
-
-const HERO_IMAGE = '/src/assets/images/hero_mathmind_geometry_1795441766462.jpg';
 
 interface AuthErrorDiagnostic {
   code: string;
@@ -131,7 +130,6 @@ export const LandingAndAuth: React.FC = () => {
   const { signInWithGoogle, enterGuestMode, firestoreOnline, language, setLanguage, theme, setTheme } = useAuth();
   const { showToast } = useToast();
   const [signingIn, setSigningIn] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
   const [authError, setAuthError] = useState<AuthErrorDiagnostic | null>(null);
   const [copiedHost, setCopiedHost] = useState(false);
 
@@ -395,31 +393,7 @@ export const LandingAndAuth: React.FC = () => {
             </motion.div>
 
             <div className="lg:col-span-6">
-              <GlassSurface3D tiltMaxDeg={3} hoverLift={false} className="h-full min-h-[320px] rounded-2xl bg-[#0B1222]">
-                {!imgFailed ? (
-                  <img
-                    src={HERO_IMAGE}
-                    alt="Isometric geometric polyhedra and golden ratio spiral on coordinate plane"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImgFailed(true)}
-                    className="w-full h-full lg:h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#0B1222] via-[#111C35] to-[#082F49] text-center">
-                    <Compass className="w-12 h-12 text-cyan-400 mb-3 animate-float-gentle" />
-                    <p className="text-sm font-semibold text-slate-200">
-                      {isBn ? 'ম্যাথমাইন্ড এআই স্থানিক ইঞ্জিন' : 'MATHMIND AI Spatial Engine'}
-                    </p>
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/85 via-black/45 to-transparent backdrop-blur-[2px]">
-                  <p className="text-xs text-cyan-300 font-medium">
-                    {isBn
-                      ? 'কম্পিউটার অ্যাডাপ্টিভ মূল্যায়ন · তাৎক্ষণিক KaTeX রেন্ডারিং · প্রমাণভিত্তিক ভুল নির্ণয়'
-                      : 'Computer Adaptive Assessment · Real-Time KaTeX Rendering · Evidence-Based Diagnosis'}
-                  </p>
-                </div>
-              </GlassSurface3D>
+              <HeroMathGraphicsSlider language={language} />
             </div>
           </div>
 

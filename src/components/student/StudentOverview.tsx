@@ -33,6 +33,7 @@ import { markNotificationRead, upsertStudentProfile } from '../../services/fires
 import { parseGradeLevel } from '../../utils/mathUtils';
 import { evaluateStreakStatus, getLastNDaysWindow } from '../../utils/streakUtils';
 import { GlassSurface3D } from '../common/GlassSurface3D';
+import { HeroMathGraphicsSlider } from '../common/HeroMathGraphicsSlider';
 import { MathRenderer } from '../common/MathRenderer';
 import { useToast } from '../common/ToastContext';
 
@@ -292,62 +293,82 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
         </div>
       </div>
 
-      {/* 2. Primary Focal Hero: Entry 100-Mark Test (if new) or Weakness Guide + Practice */}
-      {!latestAssessment ? (
-        <section className="rounded-2xl border border-cyan-500/40 student-hero-gradient glass-panel-3d p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <p className="text-xs font-bold text-indigo-600 dark:text-cyan-300">
-              {language === 'bn'
-                ? 'শুরুর ধাপ · বয়স অনুযায়ী ১০০টি MCQ (১০০ নম্বর) স্মার্ট দক্ষতা যাচাই'
-                : 'First Step · 100-MCQ (100-Mark) Age-Matched Skill Check'}
-            </p>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display">
-              {language === 'bn'
-                ? 'তোমার বয়স অনুযায়ী ১০০টি MCQ-এর স্মার্ট গণিত টেস্ট দিয়ে শুরু করো'
-                : 'Take Your 100-MCQ Age-Matched Smart Math Placement Test'}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {language === 'bn'
-                ? 'বিভিন্ন গণিত অধ্যায় থেকে ১০০টি স্মার্ট MCQ-এর উত্তর দিলেই তোমার দক্ষতা মাপা হবে এবং কোন জায়গায় দুর্বলতা আছে ও কী অনুশীলন করবে তার ব্যক্তিগত গাইড উইন্ডো তৈরি হবে।'
-                : 'Answer 100 adaptive MCQs across your math domains to measure your competency, pinpoint weak subskills, and generate your personal practice guide.'}
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate('assessment', { autoStart: true })}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-sm font-semibold glass-btn-3d whitespace-nowrap shrink-0"
-          >
-            <Brain className="w-4 h-4" />
-            {language === 'bn' ? '১০০টি MCQ টেস্ট শুরু করো' : 'Start 100-MCQ Test'}
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </section>
-      ) : (
-        <section className="rounded-2xl border border-indigo-500/30 student-hero-gradient glass-panel-3d p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <p className="text-xs font-semibold text-indigo-600 dark:text-cyan-300">
-              {language === 'bn'
-                ? `সর্বশেষ ১০০ নম্বরের টেস্ট স্কোর: ${toBnNum(latestAssessment.accuracyPercent)}/১০০ (${getTierLabel(
-                    latestAssessment.competencyCategory,
-                    'bn'
-                  )})`
-                : `Latest 100-Mark Score: ${latestAssessment.accuracyPercent}/100 (${latestAssessment.competencyCategory})`}
-            </p>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">
-              {language === 'bn'
-                ? 'তোমার ব্যক্তিগত দুর্বলতা ও অনুশীলন গাইড উইন্ডো প্রস্তুত'
-                : 'Your Personal Weakness & Practice Guide Window is Ready'}
-            </h2>
-          </div>
-          <button
-            onClick={() => onNavigate('weakness-guide')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 via-fuchsia-600 to-indigo-600 hover:from-rose-400 hover:to-indigo-500 text-white text-xs sm:text-sm font-semibold glass-btn-violet whitespace-nowrap shrink-0"
-          >
-            <Target className="w-4 h-4" />
-            {language === 'bn' ? 'দুর্বলতা ও অনুশীলন গাইড দেখো' : 'Open Weakness & Practice Guide'}
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </section>
-      )}
+      {/* 2. Primary Focal Hero + 10-Slide Math Graphics Slider */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-7 flex">
+          {!latestAssessment ? (
+            <section className="w-full rounded-2xl border border-cyan-500/40 student-hero-gradient glass-panel-3d p-6 flex flex-col justify-between gap-5">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-indigo-600 dark:text-cyan-300">
+                  {language === 'bn'
+                    ? 'শুরুর ধাপ · বয়স অনুযায়ী ১০০টি MCQ (১০০ নম্বর) স্মার্ট দক্ষতা যাচাই'
+                    : 'First Step · 100-MCQ (100-Mark) Age-Matched Skill Check'}
+                </p>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display">
+                  {language === 'bn'
+                    ? 'তোমার বয়স অনুযায়ী ১০০টি MCQ-এর স্মার্ট গণিত টেস্ট দিয়ে শুরু করো'
+                    : 'Take Your 100-MCQ Age-Matched Smart Math Placement Test'}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {language === 'bn'
+                    ? 'বিভিন্ন গণিত অধ্যায় থেকে ১০০টি স্মার্ট MCQ-এর উত্তর দিলেই তোমার দক্ষতা মাপা হবে এবং কোন জায়গায় দুর্বলতা আছে ও কী অনুশীলন করবে তার ব্যক্তিগত গাইড উইন্ডো তৈরি হবে।'
+                    : 'Answer 100 adaptive MCQs across your math domains to measure your competency, pinpoint weak subskills, and generate your personal practice guide.'}
+                </p>
+              </div>
+              <div>
+                <button
+                  onClick={() => onNavigate('assessment', { autoStart: true })}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white text-sm font-semibold glass-btn-3d whitespace-nowrap shrink-0"
+                >
+                  <Brain className="w-4 h-4" />
+                  {language === 'bn' ? '১০০টি MCQ টেস্ট শুরু করো' : 'Start 100-MCQ Test'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </section>
+          ) : (
+            <section className="w-full rounded-2xl border border-indigo-500/30 student-hero-gradient glass-panel-3d p-6 flex flex-col justify-between gap-5">
+              <div className="space-y-2 min-w-0">
+                <p className="text-xs font-semibold text-indigo-600 dark:text-cyan-300">
+                  {language === 'bn'
+                    ? `সর্বশেষ ১০০ নম্বরের টেস্ট স্কোর: ${toBnNum(latestAssessment.accuracyPercent)}/১০০ (${getTierLabel(
+                        latestAssessment.competencyCategory,
+                        'bn'
+                      )})`
+                    : `Latest 100-Mark Score: ${latestAssessment.accuracyPercent}/100 (${latestAssessment.competencyCategory})`}
+                </p>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white font-display">
+                  {language === 'bn'
+                    ? 'তোমার ব্যক্তিগত দুর্বলতা ও অনুশীলন গাইড উইন্ডো প্রস্তুত'
+                    : 'Your Personal Weakness & Practice Guide Window is Ready'}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {language === 'bn'
+                    ? 'তোমার মূল্যায়নের ফলাফলের ওপর ভিত্তি করে কোন অধ্যায়গুলো শক্তিশালী আর কোন জায়গায় অনুশীলন বাড়াতে হবে তা দেখো।'
+                    : 'Review your topic-by-topic strengths and launch targeted practice activities matched to your score.'}
+                </p>
+              </div>
+              <div>
+                <button
+                  onClick={() => onNavigate('weakness-guide')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 via-fuchsia-600 to-indigo-600 hover:from-rose-400 hover:to-indigo-500 text-white text-xs sm:text-sm font-semibold glass-btn-violet whitespace-nowrap shrink-0"
+                >
+                  <Target className="w-4 h-4" />
+                  {language === 'bn' ? 'দুর্বলতা ও অনুশীলন গাইড দেখো' : 'Open Weakness & Practice Guide'}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+        <div className="lg:col-span-5">
+          <HeroMathGraphicsSlider
+            compact
+            language={language}
+            onExploreClick={() => onNavigate('playground')}
+          />
+        </div>
+      </div>
 
       {/* 3. Quick Learning Actions */}
       <section className="rounded-2xl border glass-panel-3d p-6 space-y-6">
