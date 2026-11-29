@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -42,6 +43,7 @@ interface PracticeProps {
   initialView?: 'quiz' | 'worksheets';
   initialDomain?: string;
   initialDifficultyTier?: DifficultyTier;
+  onOpenNctbHub?: (tab?: 'chapters' | 'model_tests' | 'cq') => void;
 }
 
 const TIER_LABELS: Record<DifficultyTier, { en: string; bn: string }> = {
@@ -54,6 +56,7 @@ export const PracticeAndWorksheets: React.FC<PracticeProps> = ({
   initialView = 'quiz',
   initialDomain,
   initialDifficultyTier,
+  onOpenNctbHub,
 }) => {
   const {
     firebaseUser,
@@ -374,6 +377,32 @@ export const PracticeAndWorksheets: React.FC<PracticeProps> = ({
               ? 'স্মার্ট অনুশীলন ও ওয়ার্কশিট স্টুডিও'
               : 'Smart Quiz Center & AI Worksheet Studio'}
           </h1>
+          {onOpenNctbHub && (
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              <button
+                type="button"
+                onClick={() => onOpenNctbHub('chapters')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-xs font-semibold text-cyan-700 dark:text-cyan-300"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                {language === 'bn' ? 'NCTB অধ্যায়ভিত্তিক অনুশীলন' : 'NCTB Chapter Map'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenNctbHub('model_tests')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-semibold text-amber-700 dark:text-amber-300"
+              >
+                {language === 'bn' ? 'বোর্ড / বৃত্তি / SSC-HSC মডেল টেস্ট' : 'Board / SSC-HSC Model Tests'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenNctbHub('cq')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+              >
+                {language === 'bn' ? 'সৃজনশীল (CQ) প্র্যাকটিস' : 'Creative Questions (CQ)'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

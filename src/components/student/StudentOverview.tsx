@@ -146,6 +146,18 @@ export const StudentOverview: React.FC<StudentOverviewProps> = ({ onNavigate }) 
 
   const quickActions = [
     {
+      id: 'nctb-map',
+      title: language === 'bn' ? 'NCTB পাঠ্যবই ও মডেল টেস্ট' : 'NCTB Textbook & Exams',
+      desc:
+        language === 'bn'
+          ? '১ম–১২শ শ্রেণির অধ্যায়ভিত্তিক অনুশীলন, বৃত্তি/SSC-HSC মডেল টেস্ট ও সৃজনশীল (CQ)'
+          : 'Class 1–12 chapter practice, Board/Scholarship model tests & CQ',
+      icon: BookOpen,
+      accent: 'text-cyan-600 dark:text-cyan-400',
+      iconBg: 'bg-cyan-500/15 border-cyan-400/40',
+      cardTint: 'border-cyan-500/25 bg-gradient-to-br from-cyan-500/10 to-transparent hover:border-cyan-500/55',
+    },
+    {
       id: 'quiz',
       title: language === 'bn' ? 'অনুশীলন ও কুইজ' : 'Practice & Quiz',
       desc:

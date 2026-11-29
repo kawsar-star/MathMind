@@ -44,6 +44,7 @@ import { InteractiveMathLab } from './components/lab/InteractiveMathLab';
 import { InteractiveMathPlayground } from './components/lab/InteractiveMathPlayground';
 import { PracticeAndWorksheets } from './components/practice/PracticeAndWorksheets';
 import { OlympiadArena } from './components/olympiad/OlympiadArena';
+import { NctbTextbookHub } from './components/nctb/NctbTextbookHub';
 import { AchievementsAndReports } from './components/gamification/AchievementsAndReports';
 import { TeacherPortal } from './components/portals/TeacherPortal';
 import { ParentPortal } from './components/portals/ParentPortal';
@@ -60,6 +61,7 @@ type StudentNavId =
   | 'learning-path'
   | 'tutor'
   | 'quiz'
+  | 'nctb-map'
   | 'math-lab'
   | 'playground'
   | 'worksheets'
@@ -88,6 +90,7 @@ const STUDENT_VIEW_LABELS: Record<StudentNavId, { en: string; bn: string }> = {
   tutor: { en: 'AI Math Tutor', bn: 'এআই গণিত শিক্ষক' },
   quiz: { en: 'Practice & Worksheets', bn: 'অনুশীলন ও ওয়ার্কশিট' },
   worksheets: { en: 'Practice & Worksheets', bn: 'অনুশীলন ও ওয়ার্কশিট' },
+  'nctb-map': { en: 'NCTB Textbook & Exams', bn: 'NCTB পাঠ্যবই ও মডেল টেস্ট' },
   'math-lab': { en: 'Math Lab & Games', bn: 'গণিত ল্যাব ও গেম' },
   playground: { en: 'Smart Math Playground', bn: 'মজার ম্যাথ প্লেগ্রাউন্ড' },
   olympiad: { en: 'Olympiad Arena', bn: 'অলিম্পিয়াড চ্যালেঞ্জ' },
@@ -127,6 +130,7 @@ const MathMindShell: React.FC = () => {
   const [practiceDomain, setPracticeDomain] = useState<string | undefined>(undefined);
   const [practiceTier, setPracticeTier] = useState<DifficultyTier | undefined>(undefined);
   const [labTool, setLabTool] = useState<string>('fraction-lab');
+  const [nctbTab, setNctbTab] = useState<'chapters' | 'model_tests' | 'cq'>('chapters');
   const [autoStartAssessment, setAutoStartAssessment] = useState<boolean>(false);
   const autoDirectedUidRef = useRef<string | null>(null);
 
@@ -220,11 +224,18 @@ const MathMindShell: React.FC = () => {
 
   const handleStudentNavigate = (
     viewId: string,
-    opts?: { domain?: string; labTool?: string; tier?: DifficultyTier; autoStart?: boolean }
+    opts?: {
+      domain?: string;
+      labTool?: string;
+      tier?: DifficultyTier;
+      autoStart?: boolean;
+      nctbTab?: 'chapters' | 'model_tests' | 'cq';
+    }
   ) => {
     if (opts?.domain) setPracticeDomain(opts.domain);
     if (opts?.tier) setPracticeTier(opts.tier);
     if (opts?.labTool) setLabTool(opts.labTool);
+    if (opts?.nctbTab) setNctbTab(opts.nctbTab);
     setAutoStartAssessment(Boolean(opts?.autoStart));
     setStudentNav(viewId as StudentNavId);
     setMobileMenuOpen(false);
@@ -258,6 +269,13 @@ const MathMindShell: React.FC = () => {
           icon: Sparkles,
           badgeCls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
           activeCls: 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300',
+        },
+        {
+          id: 'nctb-map',
+          label: language === 'bn' ? 'NCTB পাঠ্যবই ও মডেল টেস্ট' : 'NCTB Textbook & Exams',
+          icon: BookOpen,
+          badgeCls: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400',
+          activeCls: 'bg-cyan-500/12 border-cyan-500/35 text-cyan-700 dark:text-cyan-300',
         },
         {
           id: 'playground',
@@ -479,6 +497,10 @@ const MathMindShell: React.FC = () => {
             initialView="quiz"
             initialDomain={practiceDomain}
             initialDifficultyTier={practiceTier}
+            onOpenNctbHub={(tab) => {
+              setNctbTab(tab || 'chapters');
+              setStudentNav('nctb-map');
+            }}
           />
         );
       case 'worksheets':
@@ -487,8 +509,14 @@ const MathMindShell: React.FC = () => {
             key={`ws-${practiceDomain || 'default'}`}
             initialView="worksheets"
             initialDomain={practiceDomain}
+            onOpenNctbHub={(tab) => {
+              setNctbTab(tab || 'chapters');
+              setStudentNav('nctb-map');
+            }}
           />
         );
+      case 'nctb-map':
+        return <NctbTextbookHub key={nctbTab} initialTab={nctbTab} />;
       case 'math-lab':
         return <InteractiveMathLab key={labTool} initialTool={labTool} />;
       case 'playground':
