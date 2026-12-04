@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
@@ -7,9 +7,11 @@ import {
   Check,
   Compass,
   Copy,
+  ExternalLink,
   Globe,
   Layers,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -29,12 +31,14 @@ interface AuthErrorDiagnostic {
   summary: string;
   steps: string[];
   rawMessage: string;
+  canOfferRedirect?: boolean;
 }
 
 function buildAuthDiagnostic(
   err: unknown,
   language: 'en' | 'bn',
-  hostname: string
+  hostname: string,
+  inIframe: boolean
 ): AuthErrorDiagnostic {
   const errObj = err as { code?: string; message?: string } | null;
   const rawMessage =
@@ -53,34 +57,97 @@ function buildAuthDiagnostic(
         : 'Hosting Domain Not Authorized in Firebase (auth/unauthorized-domain)',
       summary: isBn
         ? `আপনার সাইট "${hostname}" থেকে Google Sign-In চালু করতে এই ডোমেইনটি Firebase Authentication-এ অনুমোদন করতে হবে অথবা আপনার নিজস্ব ফ্রি Firebase Spark প্রজেক্ট যুক্ত করতে হবে।`
-        : `Google Sign-In is blocked from "${hostname}" because this Netlify domain is not listed in Firebase Authentication → Authorized domains.`,
+        : `Google Sign-In is blocked from "${hostname}" because this domain is not listed in Firebase Authentication → Authorized domains.`,
       steps: isBn
         ? [
-            `আপনার নিজস্ব Firebase Console খুলুন → Authentication → Settings → Authorized domains → "${hostname}" যোগ করুন।`,
-            `যদি এটি ডিফল্ট AI Studio Starter প্রজেক্ট (${firebaseRuntimeInfo.projectId}) হয়, তবে console.firebase.google.com থেকে ২ মিনিটে একটি ফ্রি Firebase Spark প্রজেক্ট (কার্ড ছাড়াই) তৈরি করুন, Google Sign-In ও Firestore চালু করুন এবং firestore.rules আপলোড করুন।`,
-            'এরপর Netlify → Site configuration → Environment variables-এ আপনার প্রজেক্টের VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID ও VITE_FIREBASE_APP_ID বসিয়ে Re-deploy করুন।',
+            `আপনার Firebase Console খুলুন → Authentication → Settings → Authorized domains → "${hostname}" যোগ করুন।`,
+            `যদি এটি ডিফল্ট AI Studio Starter প্রজেক্ট (${firebaseRuntimeInfo.projectId}) হয়, তবে console.firebase.google.com থেকে ফ্রি Firebase Spark প্রজেক্ট তৈরি করে Google Sign-In ও Firestore চালু করুন এবং firestore.rules ডিপ্লয় করুন।`,
           ]
         : [
             `Open Firebase Console → Authentication → Settings → Authorized domains and add "${hostname}".`,
-            `If using the default AI Studio starter project (${firebaseRuntimeInfo.projectId}) without Console admin access, create your own free Firebase Spark project (no card required), enable Google Sign-In + Firestore, and deploy firestore.rules.`,
-            'Then add VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID, and VITE_FIREBASE_APP_ID in Netlify Environment Variables and trigger a redeploy.',
+            `If using a custom Firebase project, verify VITE_FIREBASE_* environment variables and firestore.rules deployment.`,
           ],
       rawMessage,
     };
   }
 
-  if (code === 'auth/popup-blocked') {
+  if (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment'
+  ) {
     return {
       code,
       title: isBn
         ? 'ব্রাউজার লগইন পপ-আপ ব্লক করেছে (auth/popup-blocked)'
         : 'Sign-In Popup Blocked by Browser (auth/popup-blocked)',
       summary: isBn
-        ? 'আপনার ব্রাউজার Google Sign-In পপ-আপ উইন্ডোটি আটকে দিয়েছে। অ্যাড্রেস বার থেকে পপ-আপ Allow করে আবার চেষ্টা করুন।'
-        : 'Your browser blocked the Google Sign-In popup window. Allow popups for this site and click Sign In again.',
+        ? inIframe
+          ? 'এমবেডেড প্রিভিউ ফ্রেম বা মোবাইল ব্রাউজার Google Sign-In পপ-আপ আটকে দিয়েছে। পপ-আপ Allow করুন অথবা নিচের লিংক থেকে নতুন ব্রাউজার ট্যাবে অ্যাপটি খুলে লগইন করুন।'
+          : 'আপনার ব্রাউজার Google Sign-In পপ-আপ উইন্ডো আটকে দিয়েছে। পপ-আপ Allow করুন অথবা নিচের "পপ-আপ ছাড়াই লগইন" বাটনে ক্লিক করুন।'
+        : inIframe
+        ? 'Your browser blocked the Google Sign-In popup inside the embedded frame. Allow popups or open the app in a full browser tab to sign in.'
+        : 'Your browser blocked the Google Sign-In popup window. Allow popups or use Redirect Sign-In below.',
       steps: isBn
-        ? ['ব্রাউজার অ্যাড্রেস বারের ডানদিকে popup blocked আইকনে ক্লিক করে Always allow নির্বাচন করুন।']
-        : ['Click the popup-blocked icon in your browser address bar, select Always allow, and retry.'],
+        ? [
+            'ব্রাউজার অ্যাড্রেস বারের popup blocked আইকনে ক্লিক করে Always allow নির্বাচন করুন।',
+            inIframe
+              ? 'অথবা নিচের "নতুন ট্যাবে খুলে লগইন করুন" বাটনে ক্লিক করুন (মোবাইল ও ইন-অ্যাপ ব্রাউজারে এটি সবচেয়ে নির্ভরযোগ্য)।'
+              : 'অথবা নিচের "পপ-আপ ছাড়াই লগইন করুন (Redirect)" বাটনে ক্লিক করুন।',
+          ]
+        : [
+            'Click the popup-blocked icon in your browser address bar and select Always allow.',
+            inIframe
+              ? 'Or open the app in a new full browser tab using the button below.'
+              : 'Or click "Sign In with Redirect" below to avoid popups.',
+          ],
+      rawMessage,
+      canOfferRedirect: !inIframe,
+    };
+  }
+
+  if (code === 'auth/web-storage-unsupported' || code === 'auth/internal-error') {
+    return {
+      code,
+      title: isBn
+        ? `ব্রাউজার কুকি বা স্টোরেজ সীমাবদ্ধতা (${code})`
+        : `Browser Cookie or Storage Restriction (${code})`,
+      summary: isBn
+        ? inIframe
+          ? 'প্রাইভেসি মোড বা থার্ড-পার্টি কুকি বন্ধ থাকায় এমবেডেড ফ্রেমে Google লগইন সম্পন্ন হয়নি। নতুন ট্যাবে খুলে লগইন করলে এই সমস্যা থাকবে না।'
+          : 'থার্ড-পার্টি কুকি বা প্রাইভেসি এক্সটেনশন Google Sign-In সেশন আটকে দিয়েছে। কুকি Allow করুন অথবা অতিথি মোডে চালিয়ে যান।'
+        : inIframe
+        ? 'Strict third-party cookie or storage blocking in this embedded frame prevented Google Sign-In. Opening in a full tab resolves this.'
+        : 'Third-party cookies or privacy extensions blocked the Google Sign-In session. Allow cookies for this site or try Redirect Sign-In.',
+      steps: isBn
+        ? [
+            'Incognito/Private মোডে থাকলে সাধারণ ব্রাউজার উইন্ডোতে খুলুন অথবা browser settings থেকে third-party cookies সাময়িকভাবে Allow করুন।',
+            inIframe
+              ? 'নিচের "নতুন ট্যাবে খুলে লগইন করুন" বাটনে ক্লিক করলে সরাসরি মূল ডোমেইনে লগইন করতে পারবেন।'
+              : 'নিচের "পপ-আপ ছাড়াই লগইন করুন" বাটনে চেষ্টা করুন।',
+          ]
+        : [
+            'Allow site cookies / storage (or exit strict Incognito blocking) and retry.',
+            inIframe
+              ? 'Use "Open in New Tab to Sign In" below to sign in outside the embedded frame.'
+              : 'Try "Sign In with Redirect" below.',
+          ],
+      rawMessage,
+      canOfferRedirect: !inIframe,
+    };
+  }
+
+  if (code === 'auth/network-request-failed') {
+    return {
+      code,
+      title: isBn
+        ? 'নেটওয়ার্ক সংযোগ ত্রুটি (auth/network-request-failed)'
+        : 'Network Connection Error (auth/network-request-failed)',
+      summary: isBn
+        ? 'Google Authentication সার্ভারে পৌঁছানো যাচ্ছে না। আপনার ইন্টারনেট সংযোগ, VPN বা ফায়ারওয়াল যাচাই করে আবার চেষ্টা করুন।'
+        : 'Unable to reach Google Authentication servers. Please check your internet connection, VPN, or ad-blocker and retry.',
+      steps: isBn
+        ? ['ইন্টারনেট সংযোগ পরীক্ষা করুন বা Ad-blocker / VPN সাময়িকভাবে বন্ধ করে আবার চেষ্টা করুন।']
+        : ['Verify your internet connection or temporarily pause strict ad-blockers/VPNs and retry.'],
       rawMessage,
     };
   }
@@ -92,11 +159,25 @@ function buildAuthDiagnostic(
         ? 'Firebase-এ Google Sign-In চালু নেই (auth/operation-not-allowed)'
         : 'Google Sign-In Provider Disabled (auth/operation-not-allowed)',
       summary: isBn
-        ? 'আপনার Firebase প্রজেক্টে Google Sign-In পদ্ধতি এখনো সক্রিয় করা হয়নি।'
+        ? 'সংযুক্ত Firebase প্রজেক্টে Google Sign-In পদ্ধতি এখনো সক্রিয় করা হয়নি।'
         : 'Google Sign-In is not enabled in the connected Firebase project.',
       steps: isBn
         ? ['Firebase Console → Authentication → Sign-in method → Add new provider → Google নির্বাচন করে Enable করুন।']
         : ['Go to Firebase Console → Authentication → Sign-in method → Google and click Enable.'],
+      rawMessage,
+    };
+  }
+
+  if (code === 'auth/user-disabled') {
+    return {
+      code,
+      title: isBn
+        ? 'অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে (auth/user-disabled)'
+        : 'Account Disabled (auth/user-disabled)',
+      summary: isBn
+        ? 'এই Google অ্যাকাউন্টটির অ্যাক্সেস প্রশাসকের দ্বারা স্থগিত করা হয়েছে।'
+        : 'This account has been disabled in Firebase Authentication.',
+      steps: [],
       rawMessage,
     };
   }
@@ -108,26 +189,38 @@ function buildAuthDiagnostic(
         ? `Firebase কনফিগারেশন ত্রুটি (${code})`
         : `Invalid Firebase Configuration (${code})`,
       summary: isBn
-        ? 'Netlify Environment Variables-এ দেওয়া Firebase Key বা Auth কনফিগারেশন সঠিক নয়।'
-        : 'The Firebase Web SDK keys configured in Netlify Environment Variables appear incomplete or invalid.',
+        ? 'প্রজেক্টের Firebase Key বা Auth কনফিগারেশন সম্পূর্ণ নয়।'
+        : 'The Firebase Web SDK keys configured for this environment appear incomplete or invalid.',
       steps: isBn
-        ? ['Netlify → Site configuration → Environment variables-এ VITE_FIREBASE_* মানগুলো যাচাই করে নতুন Build/Deploy করুন।']
-        : ['Verify VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID in Netlify Environment Variables and redeploy.'],
+        ? ['Environment variables-এ VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN ও VITE_FIREBASE_PROJECT_ID যাচাই করুন।']
+        : ['Verify VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID and redeploy.'],
       rawMessage,
     };
   }
 
   return {
     code,
-    title: isBn ? 'সাইন-ইন সম্পন্ন করা যায়নি' : 'Could Not Complete Sign-In',
+    title: isBn ? `সাইন-ইন সম্পন্ন করা যায়নি (${code})` : `Could Not Complete Sign-In (${code})`,
     summary: rawMessage,
     steps: [],
     rawMessage,
+    canOfferRedirect: !inIframe,
   };
 }
 
 export const LandingAndAuth: React.FC = () => {
-  const { signInWithGoogle, enterGuestMode, firestoreOnline, language, setLanguage, theme, setTheme } = useAuth();
+  const {
+    signInWithGoogle,
+    signInWithGoogleRedirect,
+    authRedirectError,
+    clearAuthRedirectError,
+    enterGuestMode,
+    firestoreOnline,
+    language,
+    setLanguage,
+    theme,
+    setTheme,
+  } = useAuth();
   const { showToast } = useToast();
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<AuthErrorDiagnostic | null>(null);
@@ -135,8 +228,28 @@ export const LandingAndAuth: React.FC = () => {
 
   const currentHostname =
     typeof window !== 'undefined' ? window.location.hostname : 'your-site.netlify.app';
+  const currentHref = typeof window !== 'undefined' ? window.location.href : '#';
+  const inIframe =
+    typeof window !== 'undefined'
+      ? (() => {
+          try {
+            return window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })()
+      : false;
+
+  useEffect(() => {
+    if (!authRedirectError) return;
+    const diagnostic = buildAuthDiagnostic(authRedirectError, language, currentHostname, inIframe);
+    setAuthError(diagnostic);
+    showToast(diagnostic.title, 'error');
+    clearAuthRedirectError();
+  }, [authRedirectError, clearAuthRedirectError, currentHostname, inIframe, language, showToast]);
 
   const handleGoogleSignIn = async () => {
+    if (signingIn) return;
     setSigningIn(true);
     setAuthError(null);
     try {
@@ -144,13 +257,34 @@ export const LandingAndAuth: React.FC = () => {
       showToast(language === 'bn' ? 'ম্যাথমাইন্ড এআই-তে প্রবেশ সফল হয়েছে' : 'Signed in to MATHMIND AI', 'success');
     } catch (err) {
       const errObj = err as { code?: string } | null;
-      const diagnostic = buildAuthDiagnostic(err, language, currentHostname);
-      // Ignore silent toast if user simply closed popup manually without another error
-      if (errObj?.code !== 'auth/popup-closed-by-user') {
-        setAuthError(diagnostic);
+      const code = errObj?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast(
+          language === 'bn'
+            ? 'Google লগইন পপ-আপ বন্ধ হয়েছে — আবার চেষ্টা করুন অথবা অতিথি মোড ব্যবহার করুন।'
+            : 'Google Sign-In popup closed — please retry or use Guest Mode.',
+          'info'
+        );
+        return;
       }
+      const diagnostic = buildAuthDiagnostic(err, language, currentHostname, inIframe);
+      setAuthError(diagnostic);
       showToast(diagnostic.title, 'error');
     } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const diagnostic = buildAuthDiagnostic(err, language, currentHostname, inIframe);
+      setAuthError(diagnostic);
+      showToast(diagnostic.title, 'error');
       setSigningIn(false);
     }
   };
@@ -373,12 +507,32 @@ export const LandingAndAuth: React.FC = () => {
                       ))}
                     </ol>
                   )}
+
                   <div className="mt-3 pt-3 border-t border-amber-500/25 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-slate-700 dark:text-slate-300">
-                      {isBn
-                        ? 'এখনই কোনো সেটআপ ছাড়াই পড়াশোনা শুরু করতে চাইলে:'
-                        : 'Want to start learning immediately without sign-in setup?'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {authError?.canOfferRedirect && (
+                        <button
+                          type="button"
+                          onClick={handleRedirectSignIn}
+                          disabled={signingIn}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          {isBn ? 'পপ-আপ ছাড়াই লগইন করুন (Redirect)' : 'Sign In with Redirect'}
+                        </button>
+                      )}
+                      {inIframe && authError && (
+                        <a
+                          href={currentHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          {isBn ? 'নতুন ট্যাবে খুলে লগইন করুন' : 'Open in New Tab to Sign In'}
+                        </a>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={handleGuestEntry}

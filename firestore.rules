@@ -368,10 +368,13 @@ service cloud.firestore {
     // Student Profiles
     match /studentProfiles/{studentId} {
       allow get: if isValidId(studentId) && isVerified() && (
-        existing().userId == request.auth.uid
-        || existing().parentUid == request.auth.uid
-        || existing().assignedTeacherId == request.auth.uid
+        studentId == request.auth.uid
         || isAdmin()
+        || (resource != null && (
+          existing().userId == request.auth.uid
+          || existing().parentUid == request.auth.uid
+          || existing().assignedTeacherId == request.auth.uid
+        ))
       );
       allow list: if isVerified() && (
         resource.data.userId == request.auth.uid
@@ -401,7 +404,7 @@ service cloud.firestore {
 
     // Classes & Subcollection Enrollments (Master Gate)
     match /classes/{classId} {
-      allow get: if isValidId(classId) && isVerified() && (existing().teacherId == request.auth.uid || isAdmin());
+      allow get: if isValidId(classId) && isVerified() && (isAdmin() || (resource != null && existing().teacherId == request.auth.uid));
       allow list: if isVerified() && (resource.data.teacherId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(classId)
         && isVerified()
@@ -421,9 +424,9 @@ service cloud.firestore {
 
       match /enrollments/{studentId} {
         allow get: if isValidId(classId) && isValidId(studentId) && isVerified() && (
-          get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid
-          || studentId == request.auth.uid
+          studentId == request.auth.uid
           || isAdmin()
+          || (exists(/databases/$(database)/documents/classes/$(classId)) && get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid)
         );
         allow list: if isVerified() && (
           resource.data.teacherId == request.auth.uid
@@ -473,7 +476,7 @@ service cloud.firestore {
 
     // Assessments
     match /assessments/{assessmentId} {
-      allow get: if isValidId(assessmentId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(assessmentId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(assessmentId)
         && isVerified()
@@ -499,7 +502,7 @@ service cloud.firestore {
 
     // Remedial Learning Plans
     match /remedialPlans/{planId} {
-      allow get: if isValidId(planId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(planId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(planId)
         && isVerified()
@@ -526,7 +529,7 @@ service cloud.firestore {
 
     // Quiz Attempts
     match /quizAttempts/{attemptId} {
-      allow get: if isValidId(attemptId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(attemptId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(attemptId)
         && isVerified()
@@ -539,7 +542,7 @@ service cloud.firestore {
 
     // Olympiad Attempts
     match /olympiadAttempts/{attemptId} {
-      allow get: if isValidId(attemptId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(attemptId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(attemptId)
         && isVerified()
@@ -552,7 +555,7 @@ service cloud.firestore {
 
     // Worksheets
     match /worksheets/{worksheetId} {
-      allow get: if isValidId(worksheetId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(worksheetId) && isVerified() && (isAdmin() || (resource != null && existing().ownerId == request.auth.uid));
       allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(worksheetId)
         && isVerified()
@@ -570,7 +573,7 @@ service cloud.firestore {
 
     // AI Math Tutor Sessions
     match /tutorSessions/{sessionId} {
-      allow get: if isValidId(sessionId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(sessionId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(sessionId)
         && isVerified()
@@ -590,7 +593,7 @@ service cloud.firestore {
 
     // Notifications
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && isVerified() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(notificationId) && isVerified() && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
       allow list: if isVerified() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(notificationId)
         && isVerified()

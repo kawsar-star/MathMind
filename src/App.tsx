@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  AlertTriangle,
   Award,
   BarChart3,
   Bell,
@@ -16,6 +17,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  RotateCcw,
   Shield,
   Sliders,
   Sparkles,
@@ -108,6 +110,10 @@ const MathMindShell: React.FC = () => {
     studentDataLoaded,
     notifications,
     authReady,
+    authBootstrapping,
+    authBootstrapError,
+    retryAuthBootstrap,
+    enterGuestMode,
     firestoreOnline,
     activePortal,
     setActivePortal,
@@ -125,6 +131,7 @@ const MathMindShell: React.FC = () => {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
 
   const [studentNav, setStudentNav] = useState<StudentNavId>('overview');
   const [practiceDomain, setPracticeDomain] = useState<string | undefined>(undefined);
@@ -164,19 +171,25 @@ const MathMindShell: React.FC = () => {
     setActiveViewLabel(label);
   }, [activePortal, adminTab, language, setActiveViewLabel, studentNav, teacherSection]);
 
-  if (!authReady) {
+  if (!authReady || authBootstrapping) {
     return (
       <div className="relative min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#070B14] text-slate-700 dark:text-slate-300">
         <AmbientGlassBackdrop />
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="relative z-10 glass-panel-3d border rounded-2xl px-8 py-6 flex flex-col items-center"
+          className="relative z-10 glass-panel-3d border rounded-2xl px-8 py-6 flex flex-col items-center text-center"
         >
           <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center mb-3 shadow-inner">
-            <Brain className="w-5 h-5 text-cyan-500" />
+            <Brain className="w-5 h-5 text-cyan-500 animate-pulse" />
           </div>
-          <p className="text-sm font-medium">{t(language, 'loading')}</p>
+          <p className="text-sm font-medium">
+            {authBootstrapping
+              ? language === 'bn'
+                ? 'আপনার অ্যাকাউন্ট ও প্রোফাইল যাচাই হচ্ছে...'
+                : 'Verifying your account & profile...'
+              : t(language, 'loading')}
+          </p>
         </motion.div>
       </div>
     );
@@ -184,6 +197,92 @@ const MathMindShell: React.FC = () => {
 
   if (!firebaseUser) {
     return <LandingAndAuth />;
+  }
+
+  if (authBootstrapError) {
+    const lowerMsg = authBootstrapError.message.toLowerCase();
+    const isPerm =
+      authBootstrapError.code.includes('permission') || lowerMsg.includes('permission');
+    const isUnverified = authBootstrapError.code === 'auth/email-not-verified';
+    return (
+      <div className="relative min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#070B14] p-6">
+        <AmbientGlassBackdrop />
+        <div className="relative z-10 max-w-lg w-full rounded-2xl border border-amber-500/40 glass-panel-3d p-6 shadow-xl">
+          <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400 mb-3">
+            <AlertTriangle className="w-6 h-6 shrink-0" />
+            <h2 className="text-lg font-bold">
+              {language === 'bn' ? 'অ্যাকাউন্ট লোড করতে সমস্যা হয়েছে' : 'Account Sign-In Sync Issue'}
+            </h2>
+          </div>
+          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed mb-3">
+            {isUnverified
+              ? language === 'bn'
+                ? 'আপনার সাইন-ইন করা অ্যাকাউন্টের ইমেইল যাচাইকৃত নয়। দয়া করে ভেরিফাইড Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।'
+                : 'Your account email is not verified. Please sign in with a verified Google account.'
+              : isPerm
+              ? language === 'bn'
+                ? 'Firestore নিরাপত্তা নিয়মে অ্যাকাউন্ট অ্যাক্সেস বাধাপ্রাপ্ত হয়েছে। পুনরায় চেষ্টা করুন অথবা অতিথি মোডে চালিয়ে যান।'
+                : 'Firestore permission denied while loading your account profile. Please retry or continue in Guest Mode.'
+              : language === 'bn'
+              ? 'ডাটাবেস থেকে আপনার অ্যাকাউন্ট তথ্য আনতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'
+              : 'Could not load your account profile from Firestore. Please check your connection and retry.'}
+          </p>
+          <p className="text-xs font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-900/70 rounded-lg px-3 py-2 mb-5 break-words">
+            {authBootstrapError.code}: {authBootstrapError.message}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!isUnverified && (
+              <button
+                type="button"
+                onClick={() => retryAuthBootstrap()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {language === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => enterGuestMode(language === 'bn' ? 'অতিথি শিক্ষার্থী' : 'Guest Learner')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              {language === 'bn' ? 'অতিথি মোডে প্রবেশ' : 'Continue as Guest'}
+            </button>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-sm font-semibold hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              {t(language, 'signOut')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isGuestMode && activePortal === 'student' && !studentDataLoaded) {
+    return (
+      <div className="relative min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#070B14] text-slate-700 dark:text-slate-300">
+        <AmbientGlassBackdrop />
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="relative z-10 glass-panel-3d border rounded-2xl px-8 py-6 flex flex-col items-center text-center"
+        >
+          <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center mb-3 shadow-inner">
+            <Brain className="w-5 h-5 text-cyan-500 animate-pulse" />
+          </div>
+          <p className="text-sm font-medium">
+            {language === 'bn'
+              ? 'শিক্ষার্থীর প্রোফাইল ও অগ্রগতি লোড হচ্ছে...'
+              : 'Loading your student profile & progress...'}
+          </p>
+        </motion.div>
+      </div>
+    );
   }
 
   const userRole: UserRole = userAccount?.role || 'student';
@@ -769,19 +868,63 @@ const MathMindShell: React.FC = () => {
           {isGuestMode && (
             <button
               type="button"
-              onClick={() =>
-                signInWithGoogle().catch(() =>
+              disabled={connectingGoogle}
+              onClick={async () => {
+                if (connectingGoogle) return;
+                setConnectingGoogle(true);
+                try {
+                  await signInWithGoogle();
                   showToast(
                     language === 'bn'
-                      ? 'Google সাইন-ইন পপআপ সম্পন্ন হয়নি; আপনি অতিথি মোডেই চালিয়ে যেতে পারেন।'
-                      : 'Google Sign-In did not complete; you can continue in Guest Mode.',
-                    'info'
-                  )
-                )
-              }
-              className="w-full mb-1.5 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/12 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+                      ? 'Google অ্যাকাউন্ট সংযুক্ত হয়েছে!'
+                      : 'Google account connected!',
+                    'success'
+                  );
+                } catch (err) {
+                  const errObj = err as { code?: string; message?: string } | null;
+                  const code = errObj?.code || '';
+                  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+                    showToast(
+                      language === 'bn'
+                        ? 'Google সাইন-ইন পপআপ বন্ধ হয়েছে; আপনি অতিথি মোডেই চালিয়ে যেতে পারেন।'
+                        : 'Google Sign-In popup closed; you can continue in Guest Mode.',
+                      'info'
+                    );
+                  } else if (code === 'auth/popup-blocked') {
+                    showToast(
+                      language === 'bn'
+                        ? 'ব্রাউজার পপআপ ব্লক করেছে! অ্যাড্রেস বার থেকে পপআপ Allow করুন অথবা নতুন ট্যাবে খুলে লগইন করুন।'
+                        : 'Sign-In popup was blocked by your browser. Please allow popups or open in a new tab.',
+                      'error'
+                    );
+                  } else if (code === 'auth/unauthorized-domain') {
+                    showToast(
+                      language === 'bn'
+                        ? 'এই ডোমেইনটি Firebase Authorized Domains-এ অনুমোদিত নয়।'
+                        : 'This domain is not authorized in Firebase Authentication.',
+                      'error'
+                    );
+                  } else {
+                    showToast(
+                      language === 'bn'
+                        ? `Google সাইন-ইন ত্রুটি (${code || 'error'}): দয়া করে আবার চেষ্টা করুন।`
+                        : `Google Sign-In failed (${code || 'error'}): please try again.`,
+                      'error'
+                    );
+                  }
+                } finally {
+                  setConnectingGoogle(false);
+                }
+              }}
+              className="w-full mb-1.5 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/12 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 transition-colors disabled:opacity-60"
             >
-              {language === 'bn' ? 'Google দিয়ে ক্লাউড সিংক করুন' : 'Connect Google Sync'}
+              {connectingGoogle
+                ? language === 'bn'
+                  ? 'সংযুক্ত হচ্ছে...'
+                  : 'Connecting...'
+                : language === 'bn'
+                ? 'Google দিয়ে ক্লাউড সিংক করুন'
+                : 'Connect Google Sync'}
             </button>
           )}
           <button

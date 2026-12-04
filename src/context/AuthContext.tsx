@@ -1,8 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -21,8 +23,9 @@ import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  ensureAuthPersistence,
+  FirestoreErrorInfo,
   googleProvider,
-  handleFirestoreError,
   OperationType,
   sortByCreatedAtDesc,
   testFirestoreConnection,
@@ -61,6 +64,11 @@ import {
   DEFAULT_MASTERY_THRESHOLDS,
 } from '../data/domainsAndCurriculum';
 
+export interface AuthBootstrapErrorInfo {
+  code: string;
+  message: string;
+}
+
 interface AuthContextValue {
   firebaseUser: User | null;
   userAccount: UserAccount | null;
@@ -79,6 +87,11 @@ interface AuthContextValue {
   auditLogs: AuditLog[];
   allUsers: UserAccount[];
   authReady: boolean;
+  authBootstrapping: boolean;
+  authBootstrapError: AuthBootstrapErrorInfo | null;
+  authRedirectError: unknown | null;
+  clearAuthRedirectError: () => void;
+  retryAuthBootstrap: () => Promise<void>;
   studentDataLoaded: boolean;
   firestoreOnline: boolean;
   activePortal: UserRole;
@@ -92,10 +105,41 @@ interface AuthContextValue {
   isGuestMode: boolean;
   enterGuestMode: (displayName?: string) => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function logSnapshotFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): { code: string; message: string } {
+  const errObj = error as { code?: string; message?: string } | null;
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore listener error:', JSON.stringify(errInfo));
+  return {
+    code: errObj?.code || 'firestore/error',
+    message: errInfo.error,
+  };
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -119,9 +163,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [authReady, setAuthReady] = useState(false);
+  const [bootstrappedUid, setBootstrappedUid] = useState<string | null>(null);
+  const [authBootstrapError, setAuthBootstrapError] = useState<AuthBootstrapErrorInfo | null>(null);
+  const [authRedirectError, setAuthRedirectError] = useState<unknown | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [assessmentsLoaded, setAssessmentsLoaded] = useState(false);
   const [firestoreOnline, setFirestoreOnline] = useState(true);
+  const signInInFlightRef = useRef(false);
+  const bootstrapSequenceRef = useRef(0);
+
   const initialStoredLang: Language = (() => {
     try {
       return window.localStorage.getItem('mathmind_lang') === 'bn' ? 'bn' : 'en';
@@ -148,6 +198,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } as unknown as User;
     setFirebaseUser(syntheticUser);
     setIsGuestMode(true);
+    setBootstrappedUid(ws.userAccount.uid);
+    setAuthBootstrapError(null);
     setUserAccount(ws.userAccount);
     setStudentProfile(ws.studentProfile);
     setAssessments(ws.assessments);
@@ -186,23 +238,147 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [language]);
 
-  // Startup Firestore connection check
+  // Startup persistence, redirect-result recovery & Firestore connection check
   useEffect(() => {
+    ensureAuthPersistence().then(() => {
+      getRedirectResult(auth).catch((err) => {
+        console.error('Redirect sign-in error:', err);
+        setAuthRedirectError(err);
+      });
+    });
     testFirestoreConnection().then((res) => {
       setFirestoreOnline(!res.offlineError);
     });
+  }, []);
+
+  const bootstrapSignedInUser = useCallback(async (user: User) => {
+    const seq = ++bootstrapSequenceRef.current;
+    setAuthBootstrapError(null);
+    setBootstrappedUid(null);
+    setProfileLoaded(false);
+    setAssessmentsLoaded(false);
+
+    if (!user.emailVerified) {
+      setAuthBootstrapError({
+        code: 'auth/email-not-verified',
+        message:
+          'Your sign-in account does not have a verified email address, which is required by security rules.',
+      });
+      setAuthReady(true);
+      return;
+    }
+
+    try {
+      const userRef = doc(db, 'users', user.uid);
+      const snap = await getDoc(userRef);
+      if (bootstrapSequenceRef.current !== seq) return;
+
+      const isBootstrappedAdmin =
+        user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
+
+      if (!snap.exists()) {
+        const initialRole: UserRole = isBootstrappedAdmin ? 'super_admin' : 'student';
+        let chosenLang: Language = 'en';
+        try {
+          if (window.localStorage.getItem('mathmind_lang') === 'bn') chosenLang = 'bn';
+        } catch {
+          // ignore storage restriction
+        }
+        const chosenMedium: StudyMedium =
+          chosenLang === 'bn' ? 'bangla_medium' : 'english_version';
+        const safeDisplayName =
+          (user.displayName || '').trim().slice(0, 120) || 'MathMind Learner';
+        const newAccount: Omit<UserAccount, 'createdAt' | 'updatedAt'> = {
+          uid: user.uid,
+          displayName: safeDisplayName,
+          role: initialRole,
+          preferredLanguage: chosenLang,
+          studyMedium: chosenMedium,
+          theme: 'dark',
+          onboardingCompleted: false,
+          xp: 0,
+          streak: 0,
+          longestStreak: 0,
+          streakDates: [],
+        };
+        await setDoc(userRef, {
+          ...newAccount,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (bootstrapSequenceRef.current !== seq) return;
+
+        // Store PII strictly in isolated private subcollection
+        await setDoc(doc(db, 'users', user.uid, 'private', 'info'), {
+          uid: user.uid,
+          email: user.email || 'unknown@mathmind.local',
+          guardianConsent: false,
+          updatedAt: serverTimestamp(),
+        });
+        if (bootstrapSequenceRef.current !== seq) return;
+
+        setUserAccount(newAccount as UserAccount);
+        setActivePortal(initialRole);
+        setLanguageState(chosenLang);
+        setStudyMediumState(chosenMedium);
+      } else {
+        const data = snap.data() as UserAccount;
+        setUserAccount(data);
+        setActivePortal(data.role);
+        const resolvedLang = data.preferredLanguage || 'en';
+        setLanguageState(resolvedLang);
+        setStudyMediumState(
+          data.studyMedium || (resolvedLang === 'bn' ? 'bangla_medium' : 'english_version')
+        );
+        setThemeState(data.theme || 'dark');
+
+        // Backfill isolated PII doc if a prior session created users/{uid} without private/info
+        const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+        getDoc(privateRef)
+          .then((pSnap) => {
+            if (!pSnap.exists()) {
+              return setDoc(privateRef, {
+                uid: user.uid,
+                email: user.email || 'unknown@mathmind.local',
+                guardianConsent: false,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          })
+          .catch((err) => console.warn('Non-blocking private info sync skipped:', err));
+      }
+
+      if (bootstrapSequenceRef.current !== seq) return;
+      setBootstrappedUid(user.uid);
+      setFirestoreOnline(true);
+    } catch (err) {
+      if (bootstrapSequenceRef.current !== seq) return;
+      const errObj = err as { code?: string; message?: string } | null;
+      console.error('Auth bootstrap error:', err);
+      setAuthBootstrapError({
+        code: errObj?.code || 'bootstrap/error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      if (bootstrapSequenceRef.current === seq) {
+        setAuthReady(true);
+      }
+    }
   }, []);
 
   // Auth listener & user bootstrap
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (!user) {
+        bootstrapSequenceRef.current += 1;
         const guestWs = readGuestWorkspace();
         if (guestWs?.active) {
           applyGuestState(guestWs);
           return;
         }
         setFirebaseUser(null);
+        setBootstrappedUid(null);
+        setAuthBootstrapError(null);
         setIsGuestMode(false);
         setUserAccount(null);
         setStudentProfile(null);
@@ -221,72 +397,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      setFirebaseUser(user);
       setIsGuestMode(false);
       exitGuestWorkspace();
-
-      try {
-        const userRef = doc(db, 'users', user.uid);
-        const snap = await getDoc(userRef);
-        const isBootstrappedAdmin =
-          user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified;
-
-        if (!snap.exists()) {
-          const initialRole: UserRole = isBootstrappedAdmin ? 'super_admin' : 'student';
-          let chosenLang: Language = 'en';
-          try {
-            if (window.localStorage.getItem('mathmind_lang') === 'bn') chosenLang = 'bn';
-          } catch {
-            // ignore storage restriction
-          }
-          const chosenMedium: StudyMedium =
-            chosenLang === 'bn' ? 'bangla_medium' : 'english_version';
-          const safeDisplayName =
-            (user.displayName || '').trim().slice(0, 120) || 'MathMind Learner';
-          const newAccount: Omit<UserAccount, 'createdAt' | 'updatedAt'> = {
-            uid: user.uid,
-            displayName: safeDisplayName,
-            role: initialRole,
-            preferredLanguage: chosenLang,
-            studyMedium: chosenMedium,
-            theme: 'dark',
-            onboardingCompleted: false,
-            xp: 0,
-            streak: 0,
-            longestStreak: 0,
-            streakDates: [],
-          };
-          await setDoc(userRef, {
-            ...newAccount,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          // Store PII strictly in isolated private subcollection
-          await setDoc(doc(db, 'users', user.uid, 'private', 'info'), {
-            uid: user.uid,
-            email: user.email || 'unknown@mathmind.local',
-            guardianConsent: false,
-            updatedAt: serverTimestamp(),
-          });
-          setActivePortal(initialRole);
-        } else {
-          const data = snap.data() as UserAccount;
-          setActivePortal(data.role);
-          const resolvedLang = data.preferredLanguage || 'en';
-          setLanguageState(resolvedLang);
-          setStudyMediumState(
-            data.studyMedium || (resolvedLang === 'bn' ? 'bangla_medium' : 'english_version')
-          );
-          setThemeState(data.theme || 'dark');
-        }
-      } catch (err) {
-        console.error('Auth bootstrap error:', err);
-      } finally {
-        setAuthReady(true);
-      }
+      setFirebaseUser(user);
+      await bootstrapSignedInUser(user);
     });
     return () => unsub();
-  }, []);
+  }, [bootstrapSignedInUser]);
+
+  const retryAuthBootstrap = useCallback(async () => {
+    if (!firebaseUser || isGuestMode || isGuestUid(firebaseUser.uid)) return;
+    await bootstrapSignedInUser(firebaseUser);
+  }, [bootstrapSignedInUser, firebaseUser, isGuestMode]);
 
   // Sync Guest Workspace changes reactively
   useEffect(() => {
@@ -301,9 +423,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener(GUEST_UPDATED_EVENT, onGuestSync);
   }, [isGuestMode]);
 
-  // Live Firestore subscriptions ONLY after auth is ready & user is signed in (non-guest)
+  // Live Firestore subscriptions ONLY after auth bootstrap completes for the signed-in user
   useEffect(() => {
-    if (!authReady || !firebaseUser || isGuestMode || isGuestUid(firebaseUser.uid)) return;
+    if (
+      !authReady ||
+      !firebaseUser ||
+      isGuestMode ||
+      isGuestUid(firebaseUser.uid) ||
+      bootstrappedUid !== firebaseUser.uid ||
+      authBootstrapError
+    ) {
+      return;
+    }
 
     const uid = firebaseUser.uid;
     const unsubs: (() => void)[] = [];
@@ -326,7 +457,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (acct.theme) setThemeState(acct.theme);
           }
         },
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+        (err) => {
+          const info = logSnapshotFirestoreError(err, OperationType.GET, `users/${uid}`);
+          setAuthBootstrapError(info);
+        }
       )
     );
 
@@ -347,7 +481,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
         (err) => {
           setProfileLoaded(true);
-          handleFirestoreError(err, OperationType.GET, `studentProfiles/${uid}`);
+          logSnapshotFirestoreError(err, OperationType.GET, `studentProfiles/${uid}`);
         }
       )
     );
@@ -362,7 +496,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
         (err) => {
           setAssessmentsLoaded(true);
-          handleFirestoreError(err, OperationType.LIST, 'assessments');
+          logSnapshotFirestoreError(err, OperationType.LIST, 'assessments');
         }
       )
     );
@@ -374,7 +508,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RemedialPlan, 'id'>) }));
           setRemedialPlans(sortByCreatedAtDesc(rows).slice(0, 10));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'remedialPlans')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'remedialPlans');
+        }
       )
     );
 
@@ -385,7 +521,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuizAttempt, 'id'>) }));
           setQuizAttempts(sortByCreatedAtDesc(rows).slice(0, 30));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'quizAttempts')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'quizAttempts');
+        }
       )
     );
 
@@ -396,7 +534,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OlympiadAttempt, 'id'>) }));
           setOlympiadAttempts(sortByCreatedAtDesc(rows).slice(0, 30));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'olympiadAttempts')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'olympiadAttempts');
+        }
       )
     );
 
@@ -407,7 +547,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WorksheetDoc, 'id'>) }));
           setWorksheets(sortByCreatedAtDesc(rows).slice(0, 25));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'worksheets')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'worksheets');
+        }
       )
     );
 
@@ -418,7 +560,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }));
           setNotifications(sortByCreatedAtDesc(rows).slice(0, 20));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'notifications');
+        }
       )
     );
 
@@ -432,7 +576,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (snap) => {
           setCustomQuestions(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MathQuestion, 'id'>) })));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'questions');
+        }
       )
     );
 
@@ -442,7 +588,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (snap) => {
           setCurricula(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CurriculumConfig, 'id'>) })));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'curricula')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'curricula');
+        }
       )
     );
 
@@ -454,12 +602,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setSystemSettings(snap.data() as SystemSettings);
           }
         },
-        (err) => handleFirestoreError(err, OperationType.GET, 'systemSettings/global')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.GET, 'systemSettings/global');
+        }
       )
     );
 
     // Teacher & Admin scoped collections
-    const isAdminUser = firebaseUser.email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified;
+    const isAdminUser =
+      firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+      firebaseUser.emailVerified;
     unsubs.push(
       onSnapshot(
         isAdminUser
@@ -468,7 +620,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (snap) => {
           setClasses(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClassRoom, 'id'>) })));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'classes')
+        (err) => {
+          logSnapshotFirestoreError(err, OperationType.LIST, 'classes');
+        }
       )
     );
 
@@ -479,7 +633,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (snap) => {
             setAllUsers(snap.docs.map((d) => d.data() as UserAccount));
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+          (err) => {
+            logSnapshotFirestoreError(err, OperationType.LIST, 'users');
+          }
         )
       );
       unsubs.push(
@@ -488,7 +644,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (snap) => {
             setAuditLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLog, 'id'>) })));
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
+          (err) => {
+            logSnapshotFirestoreError(err, OperationType.LIST, 'auditLogs');
+          }
         )
       );
     }
@@ -496,11 +654,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, isGuestMode, bootstrappedUid, authBootstrapError]);
 
   // Daily motivational streak reminder check (once per day per user)
   useEffect(() => {
     if (!authReady || !firebaseUser || !userAccount) return;
+    if (!isGuestMode && bootstrappedUid !== firebaseUser.uid) return;
     if (activePortal !== 'student') return;
     ensureDailyStreakReminderNotification(
       firebaseUser.uid,
@@ -508,21 +667,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       notifications,
       language
     ).catch((err) => console.warn('Daily streak reminder skipped:', err));
-  }, [authReady, firebaseUser?.uid, userAccount?.lastActiveDate, activePortal, notifications.length]);
+  }, [
+    authReady,
+    bootstrappedUid,
+    firebaseUser,
+    isGuestMode,
+    userAccount,
+    activePortal,
+    notifications,
+    language,
+  ]);
 
   const enterGuestMode = (displayName?: string) => {
     const ws = enterGuestWorkspace(language, theme, displayName);
     applyGuestState(ws);
   };
 
+  // Call signInWithPopup immediately inside the click gesture so Safari/mobile popup blockers allow it
   const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    if (signInInFlightRef.current) return;
+    signInInFlightRef.current = true;
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } finally {
+      signInInFlightRef.current = false;
+    }
+  };
+
+  // Optional fallback for top-level mobile browsers when popups are blocked
+  const signInWithGoogleRedirect = async () => {
+    await ensureAuthPersistence();
+    await signInWithRedirect(auth, googleProvider);
   };
 
   const logout = async () => {
     if (isGuestMode || isGuestUid(firebaseUser?.uid)) {
       exitGuestWorkspace();
       setIsGuestMode(false);
+      setBootstrappedUid(null);
+      setAuthBootstrapError(null);
       setFirebaseUser(null);
       setUserAccount(null);
       setStudentProfile(null);
@@ -536,6 +719,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAssessmentsLoaded(false);
       return;
     }
+    setBootstrappedUid(null);
+    setAuthBootstrapError(null);
     await signOut(auth);
   };
 
@@ -554,6 +739,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const allQuestions = [...CURATED_QUESTION_BANK, ...customQuestions];
+  const authBootstrapping = Boolean(
+    firebaseUser && !isGuestMode && bootstrappedUid !== firebaseUser.uid && !authBootstrapError
+  );
 
   return (
     <AuthContext.Provider
@@ -575,6 +763,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         auditLogs,
         allUsers,
         authReady,
+        authBootstrapping,
+        authBootstrapError,
+        authRedirectError,
+        clearAuthRedirectError: () => setAuthRedirectError(null),
+        retryAuthBootstrap,
         studentDataLoaded: profileLoaded && assessmentsLoaded,
         firestoreOnline,
         activePortal,
@@ -588,6 +781,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isGuestMode,
         enterGuestMode,
         signInWithGoogle,
+        signInWithGoogleRedirect,
         logout,
       }}
     >

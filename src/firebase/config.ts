@@ -1,5 +1,12 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  inMemoryPersistence,
+  setPersistence,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import defaultAppletConfig from '../../firebase-applet-config.json';
 
@@ -35,6 +42,27 @@ export const db = resolvedDatabaseId
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+let persistencePromise: Promise<void> | null = null;
+export function ensureAuthPersistence(): Promise<void> {
+  if (persistencePromise) return persistencePromise;
+  persistencePromise = (async () => {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      try {
+        await setPersistence(auth, browserSessionPersistence);
+      } catch {
+        try {
+          await setPersistence(auth, inMemoryPersistence);
+        } catch {
+          // keep default auth persistence if all explicit attempts fail
+        }
+      }
+    }
+  })();
+  return persistencePromise;
+}
 
 export const firebaseRuntimeInfo = {
   projectId: resolvedFirebaseConfig.projectId,
